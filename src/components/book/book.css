@@ -1,0 +1,699 @@
+/* =====================================================================
+   Livro das Regras: livro velho aberto na mesa da taverna.
+   Tudo dentro de .lv. O tamanho das letras vem do tamanho da página (font-size no .lv-book),
+   então medidas internas usam em.
+   ===================================================================== */
+
+.lv {
+  --ink: #2b1607;
+  --ink-soft: #5d3f22;
+  --rubric: #7e140d;
+  --gold: #c9962e;
+  --f-fraktur: var(--tv-fraktur), "Old English Text MT", serif;
+  --f-goth: var(--tv-grenze), Georgia, serif;
+  --f-fell: var(--tv-fell), Georgia, serif;
+  position: relative;
+  min-height: 100vh;
+  color: #e8d6ae;
+  background:
+    radial-gradient(ellipse 70% 60% at 50% 42%, rgba(255, 190, 110, 0.16), transparent 70%),
+    linear-gradient(180deg, rgba(5, 3, 2, 0.55), rgba(5, 3, 2, 0.8)),
+    url("/tavern/wood.svg") center / 900px 900px,
+    #140b05;
+  font-family: var(--f-goth);
+  -webkit-tap-highlight-color: transparent;
+}
+.lv *,
+.lv *::before,
+.lv *::after {
+  box-sizing: border-box;
+}
+.lv button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: var(--cur-pointer);
+}
+.lv button:disabled {
+  cursor: var(--cur-default);
+  opacity: 0.35;
+}
+.lv button:focus-visible,
+.lv a:focus-visible {
+  outline: 2px solid rgba(241, 200, 107, 0.85);
+  outline-offset: 3px;
+}
+
+/* a tela escura do lobby clareia ao chegar */
+.lv-curtain {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  background: #050302;
+  pointer-events: none;
+  animation: lv-uncover 0.9s ease 0.05s both;
+}
+@keyframes lv-uncover {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+
+.lv-stage {
+  position: relative;
+  min-height: 100svh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  padding: 62px 0 18px;
+}
+.lv-back {
+  position: absolute;
+  left: 16px;
+  top: 14px;
+  padding: 8px 16px 9px;
+  border-radius: 6px;
+  font: 600 16px/1 var(--f-goth);
+  letter-spacing: 0.04em;
+  color: #2a1705;
+  text-decoration: none;
+  background: linear-gradient(180deg, #f1d58a, #c9962e 55%, #8a5a16);
+  box-shadow: 0 2px 0 #4a2c08, 0 6px 14px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 245, 200, 0.7);
+  cursor: var(--cur-pointer);
+}
+.lv-back:hover {
+  filter: brightness(1.08);
+}
+
+/* ---------- o livro ---------- */
+.lv-book {
+  position: relative;
+  flex: none;
+  user-select: none;
+}
+/* capa de couro por baixo das páginas */
+.lv-board {
+  position: absolute;
+  inset: -16px -18px -20px;
+  border-radius: 10px;
+  background:
+    linear-gradient(90deg, transparent 47%, rgba(0, 0, 0, 0.55) 49.5%, rgba(0, 0, 0, 0.55) 50.5%, transparent 53%),
+    radial-gradient(ellipse at 50% 40%, rgba(140, 50, 30, 0.25), transparent 70%),
+    url("/tavern/leather.svg") center / 600px 600px,
+    #3a120b;
+  box-shadow: 0 30px 50px rgba(0, 0, 0, 0.8), 0 8px 16px rgba(0, 0, 0, 0.7), inset 0 0 0 2px rgba(201, 150, 46, 0.35), inset 0 0 30px rgba(0, 0, 0, 0.6);
+}
+.lv-book.one .lv-board {
+  inset: -12px -10px -16px -16px;
+  background:
+    linear-gradient(90deg, rgba(0, 0, 0, 0.55), transparent 6%),
+    url("/tavern/leather.svg") center / 600px 600px,
+    #3a120b;
+}
+.lv-pages {
+  position: absolute;
+  inset: 0;
+  perspective: 2800px;
+}
+.lv-book.one .lv-pages {
+  overflow: hidden;
+  perspective: 1800px;
+}
+.lv-slot {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+}
+.lv-slot.l {
+  left: 0;
+  right: 50%;
+}
+.lv-slot.r {
+  left: 50%;
+  right: 0;
+}
+.lv-slot.s {
+  inset: 0;
+}
+
+/* ---------- página ---------- */
+.lv-page {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 2.2em 2.5em 1.4em;
+  color: var(--ink);
+  font-family: var(--f-goth);
+  font-weight: 400;
+  background:
+    radial-gradient(circle at 18% 82%, rgba(120, 70, 20, 0.16) 0 3%, transparent 9%),
+    radial-gradient(circle at 84% 14%, rgba(120, 70, 20, 0.12) 0 2%, transparent 7%),
+    radial-gradient(ellipse at 50% 50%, transparent 55%, rgba(110, 66, 22, 0.32)),
+    url("/tavern/parchment.svg") center / 700px 700px,
+    #e6d3a6;
+  overflow: hidden;
+}
+/* sombra da lombada e camadas de folhas na borda de fora */
+.lv-page.l {
+  padding-right: 2.9em;
+  border-radius: 6px 2px 2px 6px;
+  box-shadow: -1px 1px 0 #d6c39a, -2px 2px 0 #a8916a, -3px 3px 0 #d6c39a, -4px 4px 0 #a8916a, -5px 5px 0 #cdb98e, -6px 6px 0 #8f7650;
+}
+.lv-page.l::after,
+.lv-page.r::after,
+.lv-page.s::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 18%;
+  pointer-events: none;
+}
+.lv-page.l::after {
+  right: 0;
+  background: linear-gradient(270deg, rgba(40, 20, 5, 0.42), rgba(40, 20, 5, 0.12) 30%, transparent);
+}
+.lv-page.r {
+  padding-left: 2.9em;
+  border-radius: 2px 6px 6px 2px;
+  box-shadow: 1px 1px 0 #d6c39a, 2px 2px 0 #a8916a, 3px 3px 0 #d6c39a, 4px 4px 0 #a8916a, 5px 5px 0 #cdb98e, 6px 6px 0 #8f7650;
+}
+.lv-page.r::after {
+  left: 0;
+  background: linear-gradient(90deg, rgba(40, 20, 5, 0.42), rgba(40, 20, 5, 0.12) 30%, transparent);
+}
+.lv-page.s {
+  padding-left: 2.4em;
+  padding-right: 2em;
+  border-radius: 2px 6px 6px 2px;
+  box-shadow: 1px 1px 0 #d6c39a, 2px 2px 0 #a8916a, 3px 3px 0 #d6c39a, 4px 4px 0 #8f7650;
+}
+.lv-page.s::after {
+  left: 0;
+  width: 9%;
+  background: linear-gradient(90deg, rgba(40, 20, 5, 0.38), transparent);
+}
+/* guardas: papel tingido de vinho com losangos dourados apagados e a etiqueta de ex-líbris */
+.lv-page.endpaper {
+  align-items: center;
+  justify-content: center;
+  background:
+    radial-gradient(ellipse at 50% 45%, rgba(120, 40, 25, 0.35), transparent 70%),
+    linear-gradient(45deg, transparent 47%, rgba(201, 150, 46, 0.12) 48%, rgba(201, 150, 46, 0.12) 52%, transparent 53%) 0 0 / 34px 34px,
+    linear-gradient(-45deg, transparent 47%, rgba(201, 150, 46, 0.12) 48%, rgba(201, 150, 46, 0.12) 52%, transparent 53%) 0 0 / 34px 34px,
+    radial-gradient(circle, rgba(201, 150, 46, 0.18) 0 2px, transparent 3px) 17px 17px / 34px 34px,
+    #4a1610;
+  box-shadow: inset 0 0 60px rgba(0, 0, 0, 0.55);
+}
+.lv-exlibris {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.35em;
+  padding: 1.1em 1.6em 1em;
+  color: var(--ink);
+  text-align: center;
+  background: url("/tavern/parchment.svg") center / 500px 500px, #e6d3a6;
+  border: 2px solid #8a5a16;
+  outline: 1px solid rgba(201, 150, 46, 0.6);
+  outline-offset: 4px;
+  box-shadow: 0 6px 14px rgba(0, 0, 0, 0.45);
+  transform: rotate(-1.5deg);
+}
+.lv-exlibris span {
+  font: 400 1.6em/1 var(--f-fraktur);
+  color: var(--rubric);
+}
+.lv-exlibris b {
+  font: 600 0.85em/1.2 var(--f-goth);
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+}
+.lv-exlibris svg {
+  width: 2em;
+  height: 2em;
+  fill: var(--rubric);
+}
+
+.lv-head {
+  flex: none;
+  margin-bottom: 0.9em;
+  padding-bottom: 0.35em;
+  border-bottom: 3px double rgba(93, 63, 34, 0.55);
+  font: 600 0.72em/1 var(--f-goth);
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  text-align: center;
+  color: var(--ink-soft);
+}
+.lv-text {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(93, 63, 34, 0.5) transparent;
+}
+.lv-folio {
+  flex: none;
+  margin-top: 0.6em;
+  text-align: center;
+  font: 600 0.95em/1 var(--f-goth);
+  color: var(--ink-soft);
+}
+.lv-folio::before,
+.lv-folio::after {
+  content: "·";
+  margin: 0 0.6em;
+  color: var(--rubric);
+}
+
+.lv-fleuron {
+  display: block;
+  width: 9em;
+  height: 1.1em;
+  margin: 0.2em auto 0.9em;
+  color: var(--rubric);
+}
+
+/* ---------- capítulos ---------- */
+.lv-kicker {
+  display: block;
+  text-align: center;
+  font: 600 0.82em/1 var(--f-goth);
+  letter-spacing: 0.3em;
+  text-transform: uppercase;
+  color: var(--rubric);
+}
+.lv-title {
+  margin: 0.25em 0 0;
+  text-align: center;
+  font: 400 2.05em/1.05 var(--f-fraktur);
+  color: #1c0c03;
+}
+.lv-sec {
+  margin-bottom: 0.7em;
+}
+.lv-sec h3 {
+  margin: 0 0 0.15em;
+  font: 400 1.4em/1.1 var(--f-fraktur);
+  color: var(--rubric);
+}
+.lv-sec h3::before {
+  content: "❧ ";
+  font-family: var(--f-goth);
+  font-size: 0.8em;
+}
+.lv-sec p {
+  margin: 0;
+  font-size: 1.02em;
+  line-height: 1.42;
+  text-align: justify;
+  hyphens: auto;
+}
+/* capitular iluminada: letra de ouro numa placa vermelha com filete dourado */
+.lv-sec p.first::first-letter {
+  float: left;
+  margin: 0.08em 0.16em 0 0;
+  padding: 0.1em 0.14em 0.04em;
+  font: 400 3.05em/0.86 var(--f-fraktur);
+  color: #f6d98a;
+  background:
+    radial-gradient(circle at 30% 25%, rgba(255, 200, 120, 0.25), transparent 60%),
+    repeating-linear-gradient(45deg, #7a1410 0 3px, #6a0f0c 3px 6px);
+  border: 2px solid #b8862b;
+  box-shadow: 0 0 0 1px #4a0a06;
+  text-shadow: 0 1px 0 #3a0503;
+}
+.lv-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.lv-list li {
+  position: relative;
+  margin-bottom: 0.45em;
+  padding-left: 1.2em;
+  font-size: 0.92em;
+  line-height: 1.36;
+  text-align: justify;
+  hyphens: auto;
+}
+.lv-list li::before {
+  content: "☙";
+  position: absolute;
+  left: 0;
+  color: var(--rubric);
+}
+
+/* ---------- frontispício ---------- */
+.lv-front {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 0.6em 0;
+}
+.lv-front .pre {
+  font: italic 400 1.05em/1 var(--f-fell);
+  color: var(--ink-soft);
+}
+.lv-front h1 {
+  margin: 0.15em 0 0.2em;
+  font: 400 3.4em/0.95 var(--f-fraktur);
+  color: var(--rubric);
+  text-shadow: 0 1px 0 rgba(255, 240, 210, 0.4);
+}
+.lv-front h2 {
+  margin: 0.1em 0 0.3em;
+  font: 400 2.2em/1 var(--f-fraktur);
+  color: #1c0c03;
+}
+.lv-front .emblem,
+.lv-cover .emblem {
+  width: 3.6em;
+  height: 3.6em;
+  fill: var(--rubric);
+  margin: 0.3em 0 0.5em;
+}
+.lv-front .sub {
+  margin: 0;
+  font: 600 0.95em/1 var(--f-goth);
+  letter-spacing: 0.32em;
+  text-transform: uppercase;
+}
+.lv-front .colo {
+  margin: 1.4em 0 0;
+  font: italic 400 0.85em/1.3 var(--f-fell);
+  color: var(--ink-soft);
+}
+
+/* ---------- sumário ---------- */
+.lv-toc ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.lv-toc li button {
+  display: flex;
+  align-items: baseline;
+  gap: 0.45em;
+  width: 100%;
+  padding: 0.32em 0.2em;
+  border-radius: 4px;
+  text-align: left;
+  font-size: 1.04em;
+  line-height: 1.2;
+}
+.lv-toc li button:hover {
+  background: rgba(126, 20, 13, 0.08);
+}
+.lv-toc li b {
+  flex: none;
+  min-width: 2.6em;
+  font: 700 0.95em/1 var(--f-goth);
+  letter-spacing: 0.04em;
+  color: var(--rubric);
+}
+.lv-toc .t {
+  flex: none;
+  max-width: 72%;
+}
+.lv-toc .dots {
+  flex: 1;
+  min-width: 1em;
+  border-bottom: 2px dotted rgba(93, 63, 34, 0.55);
+  transform: translateY(-0.25em);
+}
+.lv-toc .n {
+  flex: none;
+  font: 600 1em/1 var(--f-goth);
+}
+
+/* ---------- apêndice e fim ---------- */
+.lv-seal-link {
+  display: block;
+  margin: 1.2em auto 0;
+  padding: 0.55em 1.2em 0.6em;
+  border-radius: 999px;
+  font: 600 1em/1 var(--f-goth) !important;
+  letter-spacing: 0.06em;
+  color: #f6dfb0 !important;
+  background: radial-gradient(circle at 35% 30%, #a3291d, #5a0a07 70%) !important;
+  box-shadow: 0 3px 0 #2a0302, 0 6px 12px rgba(0, 0, 0, 0.35);
+}
+.lv-end {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+.lv-end h2 {
+  margin: 0;
+  font: 400 3.6em/1 var(--f-fraktur);
+  color: var(--rubric);
+}
+.lv-end p {
+  margin: 0.3em 0;
+  font-size: 1.05em;
+}
+.lv-end .wish {
+  font: italic 400 1.1em/1.3 var(--f-fell);
+}
+.lv-end .lic {
+  margin-top: 2em;
+  font-size: 0.74em;
+  color: var(--ink-soft);
+}
+
+/* ---------- capa (de fora) ---------- */
+.lv-cover {
+  position: absolute;
+  inset: 0;
+  border-radius: 2px 8px 8px 2px;
+  background:
+    radial-gradient(ellipse at 45% 35%, rgba(150, 60, 35, 0.35), transparent 65%),
+    linear-gradient(90deg, rgba(0, 0, 0, 0.5), transparent 8%),
+    url("/tavern/leather.svg") center / 600px 600px,
+    #3a120b;
+  box-shadow: inset 0 0 40px rgba(0, 0, 0, 0.65);
+}
+.lv-cover .frame {
+  position: absolute;
+  inset: 1.6em 1.6em 1.6em 2.2em;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  border: 2px solid rgba(201, 150, 46, 0.75);
+  outline: 1px solid rgba(201, 150, 46, 0.45);
+  outline-offset: 6px;
+  text-align: center;
+}
+.lv-cover .small {
+  font: 600 0.9em/1 var(--f-goth);
+  letter-spacing: 0.3em;
+  text-transform: uppercase;
+  color: #d9b25a;
+}
+.lv-cover h2 {
+  margin: 0.4em 0;
+  font: 400 3.3em/1 var(--f-fraktur);
+  color: #e8c56e;
+  text-shadow: 0 2px 0 #1a0603, 0 -1px 0 rgba(255, 240, 200, 0.3);
+}
+.lv-cover .emblem {
+  fill: #d9b25a;
+  filter: drop-shadow(0 2px 0 #1a0603);
+}
+
+/* ---------- folha virando ---------- */
+.lv-leaf {
+  position: absolute;
+  top: 0;
+  z-index: 3;
+  transform-style: preserve-3d;
+  pointer-events: none;
+  animation-duration: 0.9s;
+  animation-timing-function: cubic-bezier(0.45, 0.05, 0.35, 1);
+  animation-fill-mode: both;
+}
+.lv-leaf.r {
+  left: 50%;
+  transform-origin: 0 50%;
+  animation-name: lv-turn-l;
+}
+.lv-leaf.l {
+  left: 0;
+  transform-origin: 100% 50%;
+  animation-name: lv-turn-r;
+}
+.lv-leaf.s {
+  left: 0;
+  transform-origin: 0 50%;
+}
+.lv-leaf.s.fwd {
+  animation-name: lv-turn-l;
+}
+.lv-leaf.s.back {
+  animation-name: lv-turn-in;
+}
+.lv-leaf.opening {
+  animation-delay: 0.45s;
+}
+@keyframes lv-turn-l {
+  from { transform: rotateY(0deg); }
+  to { transform: rotateY(-180deg); }
+}
+@keyframes lv-turn-r {
+  from { transform: rotateY(0deg); }
+  to { transform: rotateY(180deg); }
+}
+@keyframes lv-turn-in {
+  from { transform: rotateY(-180deg); }
+  to { transform: rotateY(0deg); }
+}
+.lv-face {
+  position: absolute;
+  inset: 0;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+.lv-face.back {
+  transform: rotateY(180deg);
+}
+/* a folha escurece ao ficar de lado e clareia ao assentar */
+.lv-face::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  pointer-events: none;
+  background: linear-gradient(90deg, rgba(30, 14, 3, 0.55), rgba(30, 14, 3, 0.2));
+  opacity: 0;
+}
+.lv-leaf:not(.back) .lv-face.front::before,
+.lv-leaf.back .lv-face.back::before {
+  animation: lv-dim 0.45s ease-in both;
+}
+.lv-leaf.opening .lv-face.front::before {
+  animation-delay: 0.45s;
+}
+.lv-leaf:not(.back) .lv-face.back::before,
+.lv-leaf.back .lv-face.front::before {
+  animation: lv-undim 0.45s ease-out 0.45s both;
+}
+.lv-leaf.opening .lv-face.back::before {
+  animation-delay: 0.9s;
+}
+@keyframes lv-dim {
+  to { opacity: 1; }
+}
+@keyframes lv-undim {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+
+/* cantos para virar a página */
+.lv-corner {
+  position: absolute;
+  z-index: 4;
+  bottom: 0;
+  width: 3.4em;
+  height: 3.4em;
+}
+.lv-corner.r {
+  right: 0;
+}
+.lv-corner.l {
+  left: 0;
+}
+.lv-corner::before {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  width: 1.5em;
+  height: 1.5em;
+  transition: width 0.25s ease, height 0.25s ease;
+  box-shadow: -2px -2px 5px rgba(0, 0, 0, 0.25);
+}
+.lv-corner.r::before {
+  right: 0;
+  border-top-left-radius: 4px;
+  background: linear-gradient(315deg, #2a1306 0 50%, #f0e2bf 50%, #c9b083);
+}
+.lv-corner.l::before {
+  left: 0;
+  border-top-right-radius: 4px;
+  background: linear-gradient(45deg, #2a1306 0 50%, #f0e2bf 50%, #c9b083);
+  box-shadow: 2px -2px 5px rgba(0, 0, 0, 0.25);
+}
+.lv-corner:hover::before,
+.lv-corner:focus-visible::before {
+  width: 2.6em;
+  height: 2.6em;
+}
+
+/* ---------- navegação ---------- */
+.lv-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px 18px;
+  font: 400 17px/1 var(--f-goth);
+  color: #e8d6ae;
+}
+.lv-nav button {
+  padding: 6px 4px;
+}
+.lv-nav button:not(:disabled):hover {
+  color: #f6d98a;
+}
+.lv-nav .toc {
+  font-family: var(--f-fraktur);
+  font-size: 20px;
+  color: #e8c56e;
+}
+.lv-nav .where {
+  flex-basis: 100%;
+  text-align: center;
+  font: italic 400 13px/1 var(--f-fell);
+  color: rgba(232, 214, 174, 0.6);
+}
+
+/* ---------- catálogo de cartas (embaixo do livro) ---------- */
+.lv-catalog {
+  max-width: 1100px;
+  margin: 0 auto;
+  padding: 24px 16px 60px;
+}
+.lv-catalog h2 {
+  margin: 0;
+  text-align: center;
+  font: 400 34px/1.1 var(--f-fraktur);
+  color: #e8c56e;
+}
+.lv-catalog .lv-fleuron {
+  width: 200px;
+  height: 24px;
+  color: #c9962e;
+}
+.lv-catalog .panel {
+  padding: 16px;
+  border-radius: 12px;
+  background:
+    linear-gradient(180deg, rgba(0, 0, 0, 0.35), rgba(0, 0, 0, 0.5)),
+    url("/tavern/leather.svg") center / 600px 600px,
+    #2a0e08;
+  box-shadow: inset 0 0 0 1px rgba(201, 150, 46, 0.35), 0 12px 30px rgba(0, 0, 0, 0.6);
+  font-family: system-ui, sans-serif;
+}

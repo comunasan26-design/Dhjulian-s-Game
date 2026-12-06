@@ -16,7 +16,7 @@ interface Mote {
 /**
  * Poeira flutuando na luz do lampião: partículas pequenas que sobem e derivam devagar,
  * mais visíveis dentro do cone de luz; algumas maiores e desfocadas, perto da "câmera".
- * Para quando a aba fica escondida e respeita "reduzir movimento".
+ * Para quando a aba fica escondida; com "reduzir movimento" no sistema, flutua ainda mais devagar.
  */
 export function Dust({ count = 60 }: { count?: number }) {
   const ref = useRef<HTMLCanvasElement>(null);
@@ -25,7 +25,7 @@ export function Dust({ count = 60 }: { count?: number }) {
     const cv = ref.current;
     const ctx = cv?.getContext("2d");
     if (!cv || !ctx) return;
-    const still = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    const calm = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? 0.5 : 1;
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     let W = 0, H = 0;
 
@@ -86,9 +86,10 @@ export function Dust({ count = 60 }: { count?: number }) {
       ctx.globalAlpha = 1;
     };
     const step = (now: number) => {
-      const dt = Math.min(50, now - last);
+      const real = Math.min(50, now - last);
       last = now;
-      t += dt;
+      t += real;
+      const dt = real * calm;
       for (const m of motes) {
         // deriva com um leve redemoinho (correntes de ar da sala)
         m.vx += (Math.sin(t * 0.0004 + m.ph * 3 + m.y * 0.004) * 0.004 + (Math.random() - 0.5) * 0.006) * (dt / 16);
@@ -102,7 +103,7 @@ export function Dust({ count = 60 }: { count?: number }) {
     };
     const run = () => {
       cancelAnimationFrame(raf);
-      if (still || document.hidden) return draw();
+      if (document.hidden) return draw();
       last = performance.now();
       raf = requestAnimationFrame(step);
     };

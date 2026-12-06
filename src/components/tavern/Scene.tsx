@@ -1,11 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { useState, type CSSProperties, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
+import { createPortal } from "react-dom";
 import { engine } from "@/lib/audio/sound";
 import { PLACEMENT_GAMES } from "@/lib/rating";
 import type { LeaderRow } from "../ranked/Leaderboard";
-import { CardBack, Coin, Die, Icon, PosterEmblem, ScrollKnob, Torn, WaxSeal } from "./Art";
+import { CardBack, Coin, Die, Icon, PosterEmblem, ScrollKnob, Sinete, Torn, WaxSeal } from "./Art";
 import { hashSeed, metalForRank } from "./art";
 import { FILL_MS, useHot, useSoundOn, useThrottledSfx, type Me, type RoomRow, type useRankedQueue } from "./hooks";
 
@@ -419,13 +420,84 @@ function SearchRing({ elapsed }: { elapsed: number }) {
   );
 }
 
-/** Folha da ranqueada: rating, posição, colocação e o selo de cera que procura partida. */
+/** o sinete encosta na cera nesse instante do carimbo (30% de 1,25 s) */
+const SEAL_IMPACT_MS = 375;
+const SEAL_STAMP_MS = 1300;
+/** respingos de cera em volta do selo da ranqueada: ângulo (graus), distância e tamanho */
+const SEAL_FLECKS: [number, number, number][] = [
+  [-24, 64, 5],
+  [40, 70, 4],
+  [96, 62, 5],
+  [150, 68, 3],
+  [205, 66, 5],
+  [268, 72, 4],
+  [320, 64, 4],
+];
+
+/**
+ * Folha da ranqueada: rating, posição, colocação e o selo de cera que procura partida.
+ * O selo fica liso; com o mouse em cima, um sinete aparece por cima dele; ao clicar, o sinete carimba
+ * e a marca (espadas e letreiro) aparece na cera. A marca fica enquanto procura partida.
+ */
 export function RankedSheet({ me, rq, mobile = false }: { me: Me | null; rq: Ranked; mobile?: boolean }) {
+  const [stamping, setStamping] = useState(false);
+  const [fresh, setFresh] = useState(false);
+  const [near, setNear] = useState(false);
+  // O sinete fica fora da folha, que é recortada nas bordas rasgadas. No computador vai para a camada plana da
+  // cena (acima da parede, em pé) no ponto da tela onde o selo aparece; no celular fica no invólucro da folha.
+  const [pt, setPt] = useState<{ x: number; y: number; layer: HTMLElement | null } | null>(null);
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const sealRef = useRef<HTMLButtonElement>(null);
+  const measure = () => {
+    const wrap = wrapRef.current, seal = sealRef.current;
+    if (!wrap || !seal) return;
+    const stage = mobile ? null : seal.closest<HTMLElement>(".tv-stage");
+    let x: number, y: number;
+    if (stage) {
+      const st = stage.getBoundingClientRect(), r = seal.getBoundingClientRect();
+      const k = st.width / stage.offsetWidth || 1;
+      x = (r.left + r.width / 2 - st.left) / k;
+      y = (r.top + r.height / 2 - st.top) / k;
+    } else {
+      x = seal.offsetWidth / 2;
+      y = seal.offsetHeight / 2;
+      for (let el: HTMLElement | null = seal; el && el !== wrap; el = el.offsetParent as HTMLElement | null) {
+        x += el.offsetLeft;
+        y += el.offsetTop;
+      }
+    }
+    setPt((p) => (p && p.x === x && p.y === y && p.layer === stage ? p : { x, y, layer: stage }));
+  };
+  const marked = fresh || rq.searching || rq.matched;
+  const hover = near && !marked && !stamping;
+  const stamp = () => {
+    if (stamping || rq.searching || rq.matched) return;
+    measure();
+    setStamping(true);
+    let started: Promise<unknown> = Promise.resolve();
+    setTimeout(() => {
+      engine.sfx("stamp");
+      setFresh(true);
+      started = rq.start();
+    }, SEAL_IMPACT_MS);
+    setTimeout(() => {
+      setStamping(false);
+      // a marca recém-carimbada some se não entrou na fila (o selo volta liso)
+      void started.finally(() => setFresh(false));
+    }, SEAL_STAMP_MS);
+  };
+  const sinete = (p: { x: number; y: number }) => (
+    <span className={`tv-rsin ${hover && !rq.matched ? "hover" : ""} ${stamping ? "stamping" : ""}`} style={{ left: p.x, top: p.y }} aria-hidden>
+      <span className="k">
+        <Sinete />
+      </span>
+    </span>
+  );
   const prov = !!me && me.games < PLACEMENT_GAMES;
   const sec = Math.floor(rq.elapsed / 1000);
   const label = rq.matched ? "Entrando na mesa…" : rq.searching ? `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}` : "Procurar partida";
   return (
-    <div className="tv-drop">
+    <div ref={wrapRef} className="tv-drop tv-rwrap">
       <Torn as="section" amp={8} seed={12} className="tv-ranked tv-parch" aria-label="Partida ranqueada">
         <i className="tv-stain" style={{ right: -40, top: -50, width: 170, height: 170, opacity: 0.75 }} />
         <div>
@@ -467,18 +539,41 @@ export function RankedSheet({ me, rq, mobile = false }: { me: Me | null; rq: Ran
         <div className="tv-cta">
           <button
             type="button"
-            className="seal-btn"
-            onClick={() => {
-              if (rq.searching || rq.matched) return;
-              engine.sfx("stamp");
-              void rq.start();
+            ref={sealRef}
+            className={`seal-btn ${marked ? "marked" : ""} ${stamping ? "stamping" : ""} ${hover ? "hover" : ""}`}
+            onClick={stamp}
+            onPointerEnter={(e) => {
+              if (e.pointerType !== "mouse") return;
+              measure();
+              setNear(true);
             }}
+            onPointerLeave={(e) => e.pointerType === "mouse" && setNear(false)}
+            onFocus={(e) => {
+              if (!e.currentTarget.matches(":focus-visible")) return;
+              measure();
+              setNear(true);
+            }}
+            onBlur={() => setNear(false)}
             disabled={rq.matched}
             aria-label={rq.searching ? "Procurando partida ranqueada" : "Procurar partida ranqueada"}
             title={rq.searching ? undefined : "Procurar partida ranqueada"}
           >
-            <WaxSeal size={mobile ? 118 : 142} icon="tv-i-swords" text="RANQUEADA · DHJULIAN'S GAME ·" ribbon seed={11} />
+            {marked ? (
+              <WaxSeal key="m" className={fresh ? "fresh" : ""} size={mobile ? 118 : 142} icon="tv-i-swords" text="RANQUEADA · DHJULIAN'S GAME ·" ribbon seed={11} />
+            ) : (
+              <WaxSeal key="p" size={mobile ? 118 : 142} ribbon plain seed={11} />
+            )}
+            {fresh && (
+              <span className="tv-rfx" aria-hidden>
+                <i className="tv-puff" />
+                {SEAL_FLECKS.map(([a, d, z], i) => (
+                  <i key={i} className="tv-fleck" style={css({ "--a": `${a}deg`, "--d": `${d}px`, "--z": `${z}px`, animationDelay: `${i * 12}ms` })} />
+                ))}
+                <i className="tv-glint" />
+              </span>
+            )}
             {rq.searching && <SearchRing elapsed={rq.elapsed} />}
+            <i className="tv-rsh" aria-hidden />
           </button>
           <div className="tv-cta-label" aria-live="polite">
             {label}
@@ -504,6 +599,7 @@ export function RankedSheet({ me, rq, mobile = false }: { me: Me | null; rq: Ran
           )}
         </div>
       </Torn>
+      {pt && (pt.layer ? createPortal(sinete(pt), pt.layer) : sinete(pt))}
     </div>
   );
 }
@@ -706,7 +802,24 @@ export function DiceObj({ onPlay, at = [1186, 444] }: { onPlay: (el: HTMLElement
   const [rolling, setRolling] = useState(false);
   const sfx = useThrottledSfx(1400);
   // o pulo dura 1,5 s em laço; ao sair, espera o dado assentar em vez de voltar de repente
-  const { hot, props } = useHot<HTMLDivElement>({ minMs: 0, cycle: 1500, onStart: () => sfx("boneDice") });
+  const { hot, props } = useHot<HTMLDivElement>({ minMs: 0, cycle: 1500 });
+  // enquanto estão em destaque, os dados chacoalham na mão a cada pulo e batem na mesa ao cair (52% e 74% do laço)
+  const tossing = hot && !rolling;
+  useEffect(() => {
+    if (!tossing) return;
+    const timers: ReturnType<typeof setTimeout>[] = [];
+    const loop = (t0: number) => {
+      timers.push(setTimeout(() => engine.sfx("dice"), t0));
+      timers.push(setTimeout(() => engine.sfx("boneDice"), t0 + 780));
+      timers.push(setTimeout(() => engine.sfx("boneDice"), t0 + 1100));
+    };
+    loop(0);
+    const iv = setInterval(() => loop(0), 1500);
+    return () => {
+      clearInterval(iv);
+      timers.forEach(clearTimeout);
+    };
+  }, [tossing]);
   const go = (el: HTMLElement) => {
     if (rolling) return;
     setRolling(true);
@@ -721,7 +834,7 @@ export function DiceObj({ onPlay, at = [1186, 444] }: { onPlay: (el: HTMLElement
       tabIndex={0}
       aria-label="Jogar contra bots"
       title="Jogar contra bots"
-      className={`tv-obj tv-diceobj ${hot && !rolling ? "hot" : ""} ${rolling ? "rolling" : ""}`}
+      className={`tv-obj tv-diceobj ${tossing ? "hot" : ""} ${rolling ? "rolling" : ""}`}
       style={{ left: at[0], top: at[1], width: 132, height: 92 }}
       onFocus={() => sfx("boneDice")}
       onClick={(e) => go(e.currentTarget)}
