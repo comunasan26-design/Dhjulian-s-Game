@@ -71,6 +71,8 @@ export class AvatarStage {
   private yaw = -0.35;
   private yawVel = 0;
   private zoom = 1;
+  /** deslocamento da lente (fração da largura): no editor, o corpo fica um pouco à esquerda e o barril cabe à direita */
+  private shift = 0;
   private focus: Focus = "corpo";
   private cur: Shot = { target: new THREE.Vector3(0, 1, 0), dist: 5 };
   private avatar: Avatar | null = null;
@@ -128,7 +130,7 @@ export class AvatarStage {
     floor.position.y = -0.04;
     floor.receiveShadow = true;
     this.scene.add(floor);
-    this.barrel.position.set(1.22, 0, -0.5);
+    this.barrel.position.set(1.3, 0, -0.2);
     if (barrel) this.scene.add(this.barrel);
     this.scene.add(this.pivot);
 
@@ -173,7 +175,7 @@ export class AvatarStage {
       return { target: new THREE.Vector3(0, eye - 0.02 * s, 0), dist: fit(0.36 * s) * this.zoom };
     }
     // corpo inteiro; até ~1,8 m o enquadramento é o mesmo (dá para ver quem é baixinho), acima abre
-    const [min, pad, below] = this.tight ? [1.95, 0.25, 0.05] : [2.3, 0.6, 0.24];
+    const [min, pad, below] = this.tight ? [1.95, 0.25, 0.05] : [2.3, 0.6, 0.34];
     const span = Math.max(min, h + pad);
     return { target: new THREE.Vector3(0, span / 2 - below, 0), dist: fit(span) * this.zoom };
   }
@@ -244,6 +246,12 @@ export class AvatarStage {
     const k = 0.16;
     this.cur.target.lerp(want.target, k);
     this.cur.dist += (want.dist - this.cur.dist) * k;
+    const shiftWant = this.focus === "corpo" && !this.tight ? 0.13 : 0;
+    this.shift += (shiftWant - this.shift) * k;
+    if (Math.abs(this.shift - shiftWant) < 1e-4) this.shift = shiftWant;
+    const w = this.host.clientWidth, h = this.host.clientHeight;
+    if (this.shift && w && h) this.camera.setViewOffset(w, h, this.shift * w, 0, w, h);
+    else if (this.camera.view?.enabled) this.camera.clearViewOffset();
     if (!this.dragging && Math.abs(this.yawVel) > 1e-5) {
       this.yaw += this.yawVel * 16;
       this.yawVel *= 0.92;
@@ -255,7 +263,10 @@ export class AvatarStage {
     this.key.position.set(Math.sin(this.yaw + 0.7) * 3, 3.4, Math.cos(this.yaw + 0.7) * 3);
     this.renderer.render(this.scene, this.camera);
     const moving =
-      this.cur.target.distanceTo(want.target) > 0.0005 || Math.abs(want.dist - this.cur.dist) > 0.0005 || (!this.dragging && Math.abs(this.yawVel) > 1e-5);
+      this.cur.target.distanceTo(want.target) > 0.0005 ||
+      Math.abs(want.dist - this.cur.dist) > 0.0005 ||
+      this.shift !== shiftWant ||
+      (!this.dragging && Math.abs(this.yawVel) > 1e-5);
     this.dirty = false;
     if (moving) this.request();
   };
