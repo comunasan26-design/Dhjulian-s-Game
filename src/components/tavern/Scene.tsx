@@ -589,13 +589,13 @@ const onKey = (go: (el: HTMLElement) => void) => (e: KeyboardEvent<HTMLElement>)
 export function DeckObj({ onCreate, at = [686, 376] }: { onCreate: (el: HTMLElement) => void; at?: [number, number] }) {
   const [dealing, setDealing] = useState(false);
   const sfx = useThrottledSfx();
-  const { hot, props } = useHot<HTMLDivElement>({ minMs: 700, onStart: () => sfx("cardFan") });
+  const { hot, props } = useHot<HTMLDivElement>({ minMs: 1000, onStart: () => sfx("cardFan") });
   const go = (el: HTMLElement) => {
     if (dealing) return;
     setDealing(true);
     engine.sfx("flip");
     onCreate(el);
-    setTimeout(() => setDealing(false), 1100);
+    setTimeout(() => setDealing(false), 1400);
   };
   return (
     <div

@@ -60,10 +60,6 @@ export function DiceThrow({ vp, onDone }: { vp: Vp; onDone: () => void }) {
       done.current();
     };
     skip.current = end;
-    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
-      at(250, end);
-      return () => timers.forEach(clearTimeout);
-    }
     const anims: Animation[] = [];
     TOSSES.forEach((t, i) => {
       const [pos, sh, hop, rot] = els.current[i] ?? [];
