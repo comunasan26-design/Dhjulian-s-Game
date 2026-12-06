@@ -7,7 +7,7 @@ import { PLACEMENT_GAMES } from "@/lib/rating";
 import type { LeaderRow } from "../ranked/Leaderboard";
 import { CardBack, Coin, Die, Icon, PosterEmblem, ScrollKnob, Torn, WaxSeal } from "./Art";
 import { hashSeed, metalForRank } from "./art";
-import { FILL_MS, useSoundOn, useThrottledSfx, type Me, type RoomRow, type useRankedQueue } from "./hooks";
+import { FILL_MS, useHot, useSoundOn, useThrottledSfx, type Me, type RoomRow, type useRankedQueue } from "./hooks";
 
 type Ranked = ReturnType<typeof useRankedQueue>;
 const css = (o: Record<string, string | number>) => o as CSSProperties;
@@ -26,7 +26,20 @@ export function Q({ games, self = false }: { games: number; self?: boolean }) {
 
 // ------------------------------------------------------------------ perfil
 
-export function Profile({ username, me, onLogout, compact = false }: { username: string; me: Me | null; onLogout: () => void; compact?: boolean }) {
+export function Profile({
+  username,
+  me,
+  onLogout,
+  onRules,
+  compact = false,
+}: {
+  username: string;
+  me: Me | null;
+  onLogout: () => void;
+  /** troca de página com a cortina; sem ele o link navega direto */
+  onRules?: () => void;
+  compact?: boolean;
+}) {
   const soundOn = useSoundOn();
   const prov = !!me && me.games < PLACEMENT_GAMES;
   const sound = (
@@ -77,7 +90,17 @@ export function Profile({ username, me, onLogout, compact = false }: { username:
       </div>
       <div className="tv-icons">
         {sound}
-        <Link href="/regras" className="tv-btn-icon tv-brass" aria-label="Regras e cartas" title="Regras e cartas">
+        <Link
+          href="/regras"
+          className="tv-btn-icon tv-brass"
+          aria-label="Regras e cartas"
+          title="Regras e cartas"
+          onClick={(e) => {
+            if (!onRules) return;
+            e.preventDefault();
+            onRules();
+          }}
+        >
           <Icon name="book" />
         </Link>
         {exit}
@@ -220,42 +243,6 @@ export function EmptySlot({ onCreate, style, className = "" }: { onCreate: () =>
   );
 }
 
-/** Restos de um cartaz antigo embaixo da placa (só decoração). */
-function OldRemnant() {
-  return (
-    <>
-      <div className="tv-residue" style={{ left: 104, top: 220, width: 214, height: 150, transform: "rotate(2deg)" }} />
-      <div
-        className="tv-scrap"
-        style={{
-          left: 104,
-          top: 220,
-          width: 214,
-          transform: "rotate(2deg)",
-          clipPath: "polygon(0 0, 100% 0, 99% 22%, 86% 30%, 74% 27%, 66% 44%, 52% 47%, 44% 62%, 30% 60%, 24% 82%, 9% 86%, 4% 100%, 0 100%)",
-        }}
-      >
-        <Torn amp={3} seed={21} className="tv-bill tv-old dim" style={{ height: 150 }}>
-          <div className="ink">
-            <h6>Procura-se</h6>
-            <div style={{ marginTop: 6, font: "700 10px/1 var(--f-cinzel)", letterSpacing: ".3em", color: "#5e1410" }}>VIVO OU MORTO</div>
-            <svg width="70" height="60" viewBox="0 0 70 60" style={{ marginTop: 6 }} aria-hidden>
-              <circle cx="35" cy="26" r="20" fill="none" stroke="#1c0f07" strokeWidth="3" />
-              <path d="M22 22 h8 M40 22 h8 M28 36 q7 5 14 0" stroke="#1c0f07" strokeWidth="3" fill="none" />
-            </svg>
-          </div>
-        </Torn>
-      </div>
-      <div className="tv-scrap" style={{ left: 390, top: 262, width: 46, transform: "rotate(-8deg)" }}>
-        <Torn amp={4} seed={5} className="tv-bill grey dim" style={{ height: 30 }} />
-      </div>
-      <div className="tv-scrap" style={{ left: 470, top: 300, width: 28, transform: "rotate(14deg)" }}>
-        <Torn amp={4} seed={7} className="tv-bill dim" style={{ height: 20 }} />
-      </div>
-    </>
-  );
-}
-
 const SLOTS = [
   { left: 632, top: 98, w: 186, rot: -2.2 },
   { left: 842, top: 102, w: 182, rot: 1.6 },
@@ -319,7 +306,6 @@ export function WallBoard({ rooms, loaded, msg, onJoin, onOpen, onCreate, onRefr
           </button>
         </div>
       )}
-      <OldRemnant />
       {shown.map((r, i) => {
         const jitter = ((hashSeed(r.code) % 9) - 4) * 0.25;
         return (
@@ -589,39 +575,42 @@ export function HeroesScroll({ rows, me, username, limit }: { rows: LeaderRow[] 
 
 // ------------------------------------------------------------------ objetos da mesa
 
-const onKey = (go: () => void) => (e: KeyboardEvent) => {
+const onKey = (go: (el: HTMLElement) => void) => (e: KeyboardEvent<HTMLElement>) => {
   if (e.key === "Enter" || e.key === " ") {
     e.preventDefault();
-    go();
+    go(e.currentTarget);
   }
 };
 
-/** Baralho: ao passar o mouse as cartas de cima abrem em leque; ao clicar, embaralha e "dá as cartas" (criar mesa). */
-export function DeckObj({ onCreate, at = [686, 376] }: { onCreate: () => void; at?: [number, number] }) {
+/**
+ * Baralho: em destaque as cartas de cima abrem em leque; ao clicar, "dá as cartas" (criar mesa).
+ * O destaque é controlado por useHot: a área de toque é fixa e as peças que se mexem não "roubam" o mouse.
+ */
+export function DeckObj({ onCreate, at = [686, 376] }: { onCreate: (el: HTMLElement) => void; at?: [number, number] }) {
   const [dealing, setDealing] = useState(false);
   const sfx = useThrottledSfx();
-  const go = () => {
+  const { hot, props } = useHot<HTMLDivElement>({ minMs: 700, onStart: () => sfx("cardFan") });
+  const go = (el: HTMLElement) => {
     if (dealing) return;
     setDealing(true);
     engine.sfx("flip");
-    setTimeout(() => {
-      onCreate();
-      setDealing(false);
-    }, 480);
+    onCreate(el);
+    setTimeout(() => setDealing(false), 1100);
   };
   return (
     <div
+      {...props}
       role="button"
       tabIndex={0}
       aria-label="Criar uma mesa"
       title="Criar uma mesa"
-      className={`tv-obj tv-deckobj ${dealing ? "dealing" : ""}`}
+      className={`tv-obj tv-deckobj ${hot ? "hot" : ""} ${dealing ? "dealing" : ""}`}
       style={{ left: at[0], top: at[1], width: 120, height: 168 }}
-      onMouseEnter={() => sfx("cardFan")}
       onFocus={() => sfx("cardFan")}
-      onClick={go}
+      onClick={(e) => go(e.currentTarget)}
       onKeyDown={onKey(go)}
     >
+      <i className="hit" />
       <i className="tv-glow" style={{ left: -76, top: -46 }} />
       <i className="tv-shadow3d sh" />
       <div className="tv-box tv-deck" style={css({ left: 0, top: 0, "--w": "120px", "--l": "168px", "--h": "30px", transform: "rotateZ(-9deg)" })}>
@@ -645,46 +634,52 @@ export function DeckObj({ onCreate, at = [686, 376] }: { onCreate: () => void; a
   );
 }
 
-/** Carta (envelope): ao passar o mouse a aba abre e a carta sobe; ao clicar, abre a carta de perto (entrar com código). */
-export function EnvelopeObj({ onOpen, at = [916, 420] }: { onOpen: () => void; at?: [number, number] }) {
+/**
+ * Carta (envelope): em destaque a aba abre e deita para trás e a folha sobe por cima dela;
+ * ao clicar, abre a carta de perto (entrar com código).
+ * Camadas, de baixo para cima: fundo interno, folha, bolso da frente, aba (que passa para baixo da folha ao abrir).
+ */
+export function EnvelopeObj({ onOpen, at = [916, 420] }: { onOpen: (el: HTMLElement) => void; at?: [number, number] }) {
   const [opening, setOpening] = useState(false);
   const sfx = useThrottledSfx();
-  const go = () => {
+  const { hot, props } = useHot<HTMLDivElement>({ minMs: 900, onStart: () => sfx("paper") });
+  const go = (el: HTMLElement) => {
     if (opening) return;
     setOpening(true);
     engine.sfx("paper");
-    setTimeout(() => {
-      onOpen();
-      setOpening(false);
-    }, 420);
+    onOpen(el);
+    setTimeout(() => setOpening(false), 1100);
   };
   return (
     <div
+      {...props}
       role="button"
       tabIndex={0}
       aria-label="Entrar numa mesa com o código"
       title="Entrar com código"
-      className={`tv-obj tv-envobj ${opening ? "opening" : ""}`}
+      className={`tv-obj tv-envobj ${hot ? "hot" : ""} ${opening ? "opening" : ""}`}
       style={{ left: at[0], top: at[1], width: 190, height: 126 }}
-      onMouseEnter={() => sfx("paper")}
       onFocus={() => sfx("paper")}
-      onClick={go}
+      onClick={(e) => go(e.currentTarget)}
       onKeyDown={onKey(go)}
     >
+      <i className="hit" />
       <i className="tv-glow" style={{ left: -46, top: -70 }} />
       <i className="tv-shadow3d sh" />
       <div className="tv-env3d">
+        <div className="tv-env-back" />
         <div className="tv-letter">
+          <b>Convite</b>
+          <i />
+          <i />
           <i />
           <i />
           <i />
           <i />
         </div>
-        <div className="tv-env-body">
+        <div className="tv-env-front">
           <svg viewBox="0 0 190 126" width="190" height="126" aria-hidden>
-            <path d="M0 0 H190 L95 63 Z" fill="#2a0806" />
-            <path d="M0 0 H190 L95 63 Z" fill="url(#tv-lin)" />
-            <path d="M0 0 L95 63 L190 0" fill="none" stroke="rgba(0,0,0,.5)" strokeWidth="2" />
+            <path d="M0 0 L95 63 L190 0" fill="none" stroke="rgba(50,25,5,.35)" strokeWidth="1" />
             <path d="M0 126 L95 64 L190 126" fill="rgba(255,240,210,.07)" stroke="rgba(50,25,5,.5)" strokeWidth="1" />
             <path d="M1 127.5 L95 65.5 L189 127.5" fill="none" stroke="rgba(0,0,0,.16)" strokeWidth="2" />
             <text x="95" y="98" textAnchor="middle" style={{ fontFamily: "var(--tv-cinzel), Georgia, serif" }} fontWeight="700" fontSize="6.5" letterSpacing="1.2" fill="rgba(60,30,8,.75)">
@@ -706,31 +701,33 @@ export function EnvelopeObj({ onOpen, at = [916, 420] }: { onOpen: () => void; a
   );
 }
 
-/** Dois dados de osso: ao passar o mouse chacoalham; ao clicar, rolam pela mesa (partida contra bots). */
-export function DiceObj({ onPlay, at = [1186, 444] }: { onPlay: () => void; at?: [number, number] }) {
+/** Dois dados de osso: em destaque um pula e o outro gira; ao clicar, são lançados de perto (partida contra bots). */
+export function DiceObj({ onPlay, at = [1186, 444] }: { onPlay: (el: HTMLElement) => void; at?: [number, number] }) {
   const [rolling, setRolling] = useState(false);
   const sfx = useThrottledSfx(1400);
-  const go = () => {
+  // o pulo dura 1,5 s em laço; ao sair, espera o dado assentar em vez de voltar de repente
+  const { hot, props } = useHot<HTMLDivElement>({ minMs: 0, cycle: 1500, onStart: () => sfx("boneDice") });
+  const go = (el: HTMLElement) => {
     if (rolling) return;
     setRolling(true);
-    engine.sfx("dice");
-    setTimeout(() => engine.sfx("boneDice"), 380);
-    setTimeout(onPlay, 820);
+    onPlay(el);
+    setTimeout(() => setRolling(false), 4000);
   };
   const size = css({ "--w": "46px", "--l": "46px", "--h": "46px" });
   return (
     <div
+      {...props}
       role="button"
       tabIndex={0}
       aria-label="Jogar contra bots"
       title="Jogar contra bots"
-      className={`tv-obj tv-diceobj ${rolling ? "rolling" : ""}`}
+      className={`tv-obj tv-diceobj ${hot && !rolling ? "hot" : ""} ${rolling ? "rolling" : ""}`}
       style={{ left: at[0], top: at[1], width: 132, height: 92 }}
-      onMouseEnter={() => sfx("boneDice")}
       onFocus={() => sfx("boneDice")}
-      onClick={go}
+      onClick={(e) => go(e.currentTarget)}
       onKeyDown={onKey(go)}
     >
+      <i className="hit" />
       <i className="tv-glow" style={{ left: -66, top: -74 }} />
       <i className="tv-shadow3d sh1" />
       <i className="tv-shadow3d sh2" />
@@ -740,13 +737,12 @@ export function DiceObj({ onPlay, at = [1186, 444] }: { onPlay: () => void; at?:
   );
 }
 
-/** Manchas e bebida derramada no tampo. */
+/** Manchas no tampo. */
 export function Decals() {
   return (
     <div className="tv-decals" aria-hidden>
       <i className="tv-stain" style={{ left: 330, top: 420, width: 170, height: 170, opacity: 0.7, transform: "rotate(30deg)" }} />
       <i className="tv-stain" style={{ left: 1960, top: 200, width: 180, height: 180, opacity: 0.6 }} />
-      <i className="tv-spill" style={{ left: 1440, top: 500, width: 460, height: 285, transform: "rotate(-15deg)" }} />
     </div>
   );
 }

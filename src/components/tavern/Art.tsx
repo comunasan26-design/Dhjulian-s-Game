@@ -314,7 +314,7 @@ const PIPS: Record<number, [number, number][]> = {
   5: [[26, 26], [74, 26], [50, 50], [26, 74], [74, 74]],
   6: [[28, 24], [72, 24], [28, 50], [72, 50], [28, 76], [72, 76]],
 };
-const Pips = ({ n }: { n: number }) => (
+export const Pips = ({ n }: { n: number }) => (
   <>
     {PIPS[n].map(([x, y], i) => (
       <i key={i} className="tv-pip" style={{ left: `${x}%`, top: `${y}%` }} />
