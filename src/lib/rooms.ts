@@ -6,6 +6,7 @@ import { RULES } from "@/game/catalog";
 import { type Action, applyAction, createGame, type Ctx, type GameState, type GameView, nextDeadline, tick, viewFor } from "@/game/engine";
 import { db } from "./db";
 import { HttpError } from "./http";
+import { finalizeCasual } from "./profile";
 import { finalizeRanked } from "./ranked";
 
 export const MIN_PLAYERS = RULES.jogadoresMinimo;
@@ -124,6 +125,12 @@ export async function startGame(code: string, userId: string): Promise<RoomWithP
   return loadRoom(code);
 }
 
+/** Fim de partida: rating (ranqueada) ou só o histórico de colocações (mesa comum). */
+async function finalizeMatch(roomId: string, state: GameState): Promise<void> {
+  await finalizeRanked(roomId, state);
+  await finalizeCasual(roomId, state);
+}
+
 /**
  * Aplica uma ação ao jogo com controle de concorrência otimista (versão).
  */
@@ -147,7 +154,7 @@ export async function performAction(code: string, userId: string, action: Action
     });
     if (res.count === 1) {
       await touchPresence(room.id, userId);
-      if (state.phase === "FINISHED") await finalizeRanked(room.id, state);
+      if (state.phase === "FINISHED") await finalizeMatch(room.id, state);
       return loadRoom(code);
     }
     await new Promise((r) => setTimeout(r, 20 + Math.random() * 60));
@@ -168,7 +175,7 @@ export async function tickRoom(roomId: string, version: number, stateJson: unkno
       status: state.phase === "FINISHED" ? "FINISHED" : "PLAYING",
     },
   });
-  if (res.count === 1 && state.phase === "FINISHED") await finalizeRanked(roomId, state);
+  if (res.count === 1 && state.phase === "FINISHED") await finalizeMatch(roomId, state);
   return res.count === 1;
 }
 
@@ -192,7 +199,7 @@ export async function botStepRoom(roomId: string, version: number, stateJson: un
       status: state.phase === "FINISHED" ? "FINISHED" : "PLAYING",
     },
   });
-  if (res.count === 1 && state.phase === "FINISHED") await finalizeRanked(roomId, state);
+  if (res.count === 1 && state.phase === "FINISHED") await finalizeMatch(roomId, state);
   return res.count === 1;
 }
 

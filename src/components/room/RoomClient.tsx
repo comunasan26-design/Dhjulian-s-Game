@@ -9,6 +9,7 @@ import { Button } from "../ui/Button";
 import { useRoom } from "./useRoom";
 import { WaitingRoom } from "./WaitingRoom";
 import { RankedResult } from "../ranked/RankedResult";
+import { useVeilHold } from "../PageVeil";
 
 /** o cartaz acabou de ser pregado nesta mesa (até alguns segundos atrás) */
 function readPin(code: string): PinHandoff | null {
@@ -38,6 +39,8 @@ export function RoomClient({ code, meId }: { code: string; meId: string }) {
   const [latched, setLatched] = useState(false);
   if (pin && !latched) setLatched(true);
   const arrived = latched || !!pin;
+  // a mesa aparece já com o estado do servidor (quem chega pelo cartaz já vê a sala de espera)
+  useVeilHold(!fatal && !needsJoin && !payload && !arrived);
   const draft: RoomInfo | null = pin
     ? {
         code,

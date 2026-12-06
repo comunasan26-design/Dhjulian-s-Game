@@ -5,6 +5,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { engine } from "@/lib/audio/sound";
+import { skipNextVeil } from "@/lib/veil";
+import { useVeilHold } from "../PageVeil";
 import { Icon, TavernDefs, TavernSign, WoodBrassDefs } from "./Art";
 import { loadAnim } from "./anim";
 import { baked } from "./baked";
@@ -42,6 +44,8 @@ export function TavernLobby({ username }: { username: string }) {
   const leaders = useLeaders();
   const me = useMe();
   const rq = useRankedQueue();
+  // a taverna só aparece com as mesas, o ranking e o rating já carregados
+  useVeilHold(!vp || !rooms.loaded || leaders === null || me === null);
   const [dialog, setDialog] = useState<Dialog>(null);
   const [closing, setClosing] = useState(false);
   // ponto da tela (x, y) para onde a câmera vai; no celular, (mx, my) é o mesmo ponto dentro da área rolável
@@ -103,7 +107,13 @@ export function TavernLobby({ username }: { username: string }) {
   const openRoom = useCallback((code: string) => go(`/sala/${code}`), [go]);
   const enterRoom = useCallback((code: string) => go(`/sala/${code}`), [go]);
   // o cartaz pregado vira a sala de espera no mesmo lugar: troca de página sem escurecer
-  const pinnedRoom = useCallback((code: string) => router.push(`/sala/${code}`), [router]);
+  const pinnedRoom = useCallback(
+    (code: string) => {
+      skipNextVeil();
+      router.push(`/sala/${code}`);
+    },
+    [router],
+  );
   const logout = useCallback(async () => {
     await fetch("/api/auth/logout", { method: "POST" }).catch(() => null);
     router.replace("/");
@@ -199,7 +209,7 @@ export function TavernLobby({ username }: { username: string }) {
           <div className="tv-signwrap">
             <TavernSign />
           </div>
-          <Profile username={username} me={me} onLogout={logout} onRules={() => go("/regras")} />
+          <Profile username={username} me={me} onLogout={logout} onRules={() => go("/regras")} onProfile={() => go("/perfil")} />
           <div className="tv-wallfx" />
           <WallBoard {...wall} />
           <div className="tv-scene">
@@ -239,7 +249,7 @@ export function TavernLobby({ username }: { username: string }) {
         <div className="tv-msign" style={{ transform: `scale(${signScale})` }}>
           <TavernSign />
         </div>
-        <Profile username={username} me={me} onLogout={logout} compact />
+        <Profile username={username} me={me} onLogout={logout} onProfile={() => go("/perfil")} compact />
       </header>
       <main ref={mainRef} className={`tv-mbody ${tab} ${focus ? "zoomed" : ""}`} style={mainStyle} inert={blocked}>
         <div key={tab} className={`tv-pane ${tabDir}`}>

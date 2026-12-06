@@ -25,6 +25,9 @@ model User {
   hostedRooms  Room[]       @relation("RoomHost")
   queue        RankedQueue?
   rankedResults RankedResult[]
+  casualResults CasualResult[]
+  /** Personagem 3D (src/lib/avatar.ts: 15 bytes); nulo = padrão */
+  avatar       Bytes?
 
   @@index([rating])
 }
@@ -61,6 +64,8 @@ model Room {
   // Partida do modo ranqueado (criada pela fila; não aparece na lista de salas)
   ranked     Boolean      @default(false)
   version    Int          @default(0)
+  // Quando as colocações da partida (não ranqueada) foram gravadas no histórico
+  resultsAt  DateTime?
   // Estado completo do jogo (JSON). Só é enviado aos clientes depois de filtrado por jogador.
   state      Json?
   createdAt  DateTime     @default(now())
@@ -123,6 +128,23 @@ model RankedResult {
   delta        Float
   abandoned    Boolean     @default(false)
   createdAt    DateTime    @default(now())
+
+  @@index([userId, createdAt])
+}
+
+/// Colocação de um humano numa partida não ranqueada (histórico do perfil).
+model CasualResult {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  roomCode  String
+  roomName  String
+  position  Int
+  /** jogadores na mesa (humanos + bots) */
+  players   Int
+  bots      Int
+  abandoned Boolean  @default(false)
+  createdAt DateTime @default(now())
 
   @@index([userId, createdAt])
 }

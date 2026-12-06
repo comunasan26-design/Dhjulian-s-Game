@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useVeilHold } from "./PageVeil";
 import { botName, stepBots } from "@/game/bot/ai";
 import { type Action, applyAction, createGame, type Ctx, type GameState, type GameView, tick, viewFor } from "@/game/engine";
 import { Board } from "./game/Board";
@@ -47,6 +48,7 @@ export function LocalGame() {
   const [view, setView] = useState<GameView | null>(null);
   const [saved, setSaved] = useState<GameState | null>(null);
   const [ready, setReady] = useState(false);
+  useVeilHold(!ready);
   const [name, setName] = useState("Você");
   const [bots, setBots] = useState(3);
   const [skill, setSkill] = useState(20);

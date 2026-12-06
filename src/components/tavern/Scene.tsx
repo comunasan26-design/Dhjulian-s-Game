@@ -34,11 +34,14 @@ export function Profile({
   me,
   onLogout,
   onRules,
+  onProfile,
   compact = false,
 }: {
   username: string;
   me: Me | null;
   onLogout: () => void;
+  /** abre o perfil (clicando no retrato/nome) */
+  onProfile?: () => void;
   /** troca de página com a cortina; sem ele o link navega direto */
   onRules?: () => void;
   compact?: boolean;
@@ -64,9 +67,9 @@ export function Profile({
   if (compact)
     return (
       <div className="tv-mme tv-leather">
-        <div className="tv-avatar tv-brass" aria-hidden>
+        <button type="button" className="tv-avatar tv-brass" onClick={onProfile} aria-label="Meu perfil" title="Meu perfil">
           {username.slice(0, 1).toUpperCase()}
-        </div>
+        </button>
         <div className="r">
           {me ? me.rating : "…"}
           {prov && <Q games={me.games} self />}
@@ -80,17 +83,19 @@ export function Profile({
     );
   return (
     <div className="tv-profile tv-leather">
-      <div className="tv-avatar tv-brass" aria-hidden>
-        {username.slice(0, 1).toUpperCase()}
-      </div>
-      <div>
-        <div className="tv-pname">{username}</div>
-        <div className="tv-prating">
-          Rating <b>{me ? me.rating : "…"}</b>
-          {prov && <Q games={me.games} self />}
-          {me?.rank ? ` · #${me.rank}` : ""}
-        </div>
-      </div>
+      <button type="button" className="tv-pme" onClick={onProfile} title="Meu perfil">
+        <span className="tv-avatar tv-brass" aria-hidden>
+          {username.slice(0, 1).toUpperCase()}
+        </span>
+        <span>
+          <span className="tv-pname">{username}</span>
+          <span className="tv-prating">
+            Rating <b>{me ? me.rating : "…"}</b>
+            {prov && <Q games={me.games} self />}
+            {me?.rank ? ` · #${me.rank}` : ""}
+          </span>
+        </span>
+      </button>
       <div className="tv-icons">
         {sound}
         <Link
