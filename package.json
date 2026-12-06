@@ -15,7 +15,8 @@
     "postinstall": "prisma generate",
     "cartas:validar": "tsx scripts/cartas.mts validar",
     "cartas:docs": "tsx scripts/cartas.mts docs",
-    "animacoes": "tsx scripts/animacoes.mts"
+    "animacoes": "tsx scripts/animacoes.mts",
+    "assar": "tsx scripts/assar.mts"
   },
   "dependencies": {
     "@prisma/adapter-better-sqlite3": "^7.10.1",

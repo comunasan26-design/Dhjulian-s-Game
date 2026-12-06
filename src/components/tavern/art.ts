@@ -63,6 +63,15 @@ export interface SealOpts {
   plain?: boolean;
 }
 
+const SEAL_VB = [0, 0, 200, 200];
+const SEAL_VB_RIBBON = [-60, -20, 320, 320];
+/** Caixa do desenho do selo (left/top/width/height em px, relativa ao canto do disco); as fitas saem para fora. */
+export function sealBox(size: number, ribbon = false) {
+  const vb = ribbon ? SEAL_VB_RIBBON : SEAL_VB;
+  const k = size / 200;
+  return { left: vb[0] * k, top: vb[1] * k, width: vb[2] * k, height: vb[3] * k };
+}
+
 /**
  * Selo de cera realista: o relevo vem de um mapa de altura pintado em canais (vermelho = poça,
  * amarelo = disco do sinete, branco = desenho e letras) iluminado por filtros SVG.
@@ -104,9 +113,8 @@ export function waxSealMarkup(o: SealOpts): { svg: string; box: { left: number; 
     rib = tail(26 + rnd() * 6, 150) + tail(-30 - rnd() * 6, 140);
   }
 
-  const vb = ribbon ? [-60, -20, 320, 320] : [0, 0, 200, 200];
-  const scale = size / 200;
-  const box = { left: vb[0] * scale, top: vb[1] * scale, width: vb[2] * scale, height: vb[3] * scale };
+  const box = sealBox(size, ribbon);
+  const vb = ribbon ? SEAL_VB_RIBBON : SEAL_VB;
   const svg = `<svg viewBox="${vb.join(" ")}" width="${box.width}" height="${box.height}" style="position:absolute;left:${box.left}px;top:${box.top}px;overflow:visible" aria-hidden="true">
     <defs>
       <linearGradient id="${id}-sat" gradientUnits="userSpaceOnUse" x1="-15" y1="0" x2="15" y2="0">

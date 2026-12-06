@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { useLite } from "./hooks";
 
 interface Mote {
   x: number;
@@ -17,11 +18,14 @@ interface Mote {
  * Poeira flutuando na luz do lampião: partículas pequenas que sobem e derivam devagar,
  * mais visíveis dentro do cone de luz; algumas maiores e desfocadas, perto da "câmera".
  * Para quando a aba fica escondida; com "reduzir movimento" no sistema, flutua ainda mais devagar.
+ * No celular não desenha nada por quadro: duas camadas de ciscos prontos (imagem) sobem pelo CSS, só na GPU.
  */
 export function Dust({ count = 60 }: { count?: number }) {
   const ref = useRef<HTMLCanvasElement>(null);
+  const lite = useLite();
 
   useEffect(() => {
+    if (lite) return;
     const cv = ref.current;
     const ctx = cv?.getContext("2d");
     if (!cv || !ctx) return;
@@ -123,7 +127,14 @@ export function Dust({ count = 60 }: { count?: number }) {
       window.removeEventListener("resize", onResize);
       document.removeEventListener("visibilitychange", run);
     };
-  }, [count]);
+  }, [count, lite]);
 
+  if (lite)
+    return (
+      <div className="tv-dust lite" aria-hidden>
+        <i className="small" />
+        <i className="big" />
+      </div>
+    );
   return <canvas ref={ref} className="tv-dust" aria-hidden />;
 }

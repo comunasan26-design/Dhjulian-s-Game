@@ -354,7 +354,7 @@ export function LetterDialog({
                     <i className="tv-glint" />
                   </>
                 ) : (
-                  <WaxSeal size={150} plain seed={21} />
+                  <WaxSeal size={150} plain seed={21} baked="seal-letter-plain" />
                 )}
               </div>
               <div ref={pen} className={`tv-pen ${phase !== "write" || code.length === 5 ? "away" : ""}`}>
