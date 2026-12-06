@@ -883,6 +883,120 @@
   position: relative;
   border-radius: 50%;
 }
+/* selo da ranqueada: liso até carimbar. O sinete aparece por cima com o mouse e carimba ao clicar.
+   .tv-rsin é um ponto no centro do selo; o desenho do sinete (.k) tem a base da face nesse ponto. */
+.tv .tv-rwrap {
+  position: absolute;
+  left: 600px;
+  top: 84px;
+  width: 880px;
+}
+.tv .tv-rwrap > .tv-ranked {
+  position: relative;
+  left: auto;
+  top: auto;
+  width: 100%;
+}
+.tv .tv-rsin {
+  position: absolute;
+  z-index: 7;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+  opacity: 0;
+  transform: translate(10px, -90px) rotate(6deg);
+  transition: opacity 0.35s ease, transform 0.55s cubic-bezier(0.25, 0.8, 0.3, 1.1);
+}
+.tv .tv-rsin .k {
+  position: absolute;
+  left: -75px;
+  top: -324px;
+  width: 150px;
+  height: 360px;
+  transform-origin: 75px 324px;
+  transform: scale(0.85);
+  filter: drop-shadow(8px 14px 8px rgba(0, 0, 0, 0.55));
+}
+.tv .tv-rsh {
+  position: absolute;
+  z-index: 3;
+  left: 50%;
+  top: 50%;
+  width: 90px;
+  height: 70px;
+  margin: -30px 0 0 -40px;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.55);
+  filter: blur(12px);
+  pointer-events: none;
+  opacity: 0;
+  transform: translate(26px, 18px) scale(1.4);
+  transition: opacity 0.4s ease, transform 0.55s ease;
+}
+.tv .tv-rsin.hover {
+  opacity: 1;
+  transform: translate(0, -30px);
+}
+.tv .tv-cta .seal-btn.hover .tv-rsh {
+  opacity: 0.55;
+  transform: translate(14px, 10px) scale(1.1);
+}
+/* carimbo: prepara (sobe e inclina), bate (achata), balança para marcar, sobe e some */
+.tv .tv-rsin.stamping {
+  opacity: 1;
+  transition: none;
+  animation: tv-rstamp 1.25s linear forwards;
+}
+@keyframes tv-rstamp {
+  0% { transform: translate(0, -30px) rotate(0deg) scale(1, 1); animation-timing-function: cubic-bezier(0.3, 0, 0.4, 1); }
+  17% { transform: translate(-3px, -52px) rotate(-6deg) scale(1.02, 1.02); animation-timing-function: cubic-bezier(0.75, 0, 1, 0.5); }
+  30% { transform: translate(0, 0) rotate(0deg) scale(1.03, 0.93); animation-timing-function: cubic-bezier(0.2, 0.7, 0.4, 1); }
+  35% { transform: translate(0, -2px) rotate(0deg) scale(0.99, 1.01); animation-timing-function: ease-in-out; }
+  42% { transform: translate(0, -1px) rotate(-3deg) scale(1, 0.98); animation-timing-function: ease-in-out; }
+  51% { transform: translate(0, -1px) rotate(3deg) scale(1, 0.98); animation-timing-function: ease-in-out; }
+  58% { transform: translate(0, -1px) rotate(0deg) scale(1, 0.98); opacity: 1; animation-timing-function: cubic-bezier(0.3, 0, 0.2, 1); }
+  76% { transform: translate(4px, -46px) rotate(3deg) scale(1, 1); opacity: 1; }
+  100% { transform: translate(12px, -96px) rotate(7deg) scale(1, 1); opacity: 0; }
+}
+.tv .tv-cta .seal-btn.stamping .tv-rsh {
+  transition: none;
+  animation: tv-rstamp-sh 1.25s linear forwards;
+}
+@keyframes tv-rstamp-sh {
+  0% { transform: translate(14px, 10px) scale(1.1); opacity: 0.55; }
+  17% { transform: translate(24px, 16px) scale(1.35); opacity: 0.3; }
+  30%, 58% { transform: translate(-4px, -2px) scale(0.8); opacity: 0.85; }
+  76% { transform: translate(20px, 14px) scale(1.3); opacity: 0.35; }
+  100% { transform: translate(30px, 20px) scale(1.5); opacity: 0; }
+}
+.tv .tv-cta .seal-btn .tv-wax.fresh {
+  animation: tv-wax-fresh 0.6s cubic-bezier(0.2, 0.8, 0.3, 1);
+}
+@keyframes tv-wax-fresh {
+  0% { transform: scale(0.9); filter: brightness(1.35); }
+  40% { transform: scale(1.06, 1.03); }
+  70% { transform: scale(0.98); }
+  100% { transform: scale(1); filter: none; }
+}
+.tv .tv-rfx {
+  position: absolute;
+  z-index: 2;
+  left: 50%;
+  top: 50%;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+.tv .tv-rfx .tv-puff {
+  transform-origin: 130px 130px;
+  scale: 0.6;
+}
+.tv .tv-rfx .tv-glint {
+  left: -52px;
+  top: -52px;
+  width: 104px;
+  height: 104px;
+}
 .tv .tv-cta-label {
   position: relative;
   margin-top: 32px;
@@ -2577,4 +2691,237 @@
 .tv .tv-throw-label.on {
   opacity: 1;
   transform: none;
+}
+
+/* celular: a folha da ranqueada fica no fluxo da página */
+.tv-mobile .tv-rwrap {
+  position: relative;
+  left: auto;
+  top: auto;
+  width: auto;
+}
+.tv-mobile .tv-rsin .k {
+  transform: scale(0.68);
+}
+
+/* ===================================================================
+   Preparação da partida contra bots (/local)
+   =================================================================== */
+.tv.tv-ls {
+  user-select: none;
+}
+.tv-ls .tv-ls-table {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(ellipse 70% 55% at 50% 35%, rgba(255, 170, 80, 0.16), transparent 75%),
+    url("/tavern/scratches.svg"),
+    url("/tavern/grime.svg"),
+    repeating-linear-gradient(90deg, transparent 0 118px, rgba(0, 0, 0, 0.9) 118px 122px, rgba(255, 200, 140, 0.07) 122px 123px, transparent 123px 124px),
+    url("/tavern/woodv.svg");
+  background-size: auto, 700px 700px, 800px 800px, auto, 700px 700px;
+}
+.tv-ls .tv-ls-scroll {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.tv-ls .tv-ls-back {
+  position: absolute;
+  left: 16px;
+  top: 14px;
+  z-index: 60;
+  height: 40px;
+  padding: 0 16px 0 12px;
+  font-size: 14px;
+  text-decoration: none;
+  cursor: var(--cur-pointer);
+}
+.tv-ls .tv-ls-back svg {
+  width: 16px;
+  height: 16px;
+  fill: currentColor;
+}
+.tv-ls .tv-ls-col {
+  width: min(600px, calc(100% - 28px));
+  min-height: 100%;
+  margin: 0 auto;
+  padding: 72px 0 40px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 18px;
+}
+.tv-ls .tv-ls-sheetwrap {
+  animation: tv-ls-in 0.7s cubic-bezier(0.2, 0.8, 0.25, 1) 0.15s backwards;
+}
+@keyframes tv-ls-in {
+  from { transform: translateY(60px) rotate(-3deg); opacity: 0; }
+}
+.tv-ls .tv-ls-sheet {
+  padding: 30px 36px 38px;
+  transform: rotate(-0.6deg);
+}
+.tv-ls .tv-ls-sheet h1 {
+  margin: 6px 0 0;
+  font: 800 44px/1 var(--f-cinzel);
+  color: #26140a;
+}
+.tv-ls .tv-ls-sheet .desc {
+  margin: 10px 0 4px;
+  font: italic 400 18px/1.35 var(--f-fell);
+  color: var(--ink-soft);
+}
+.tv-ls .tv-ls-field {
+  display: block;
+  margin-top: 22px;
+}
+.tv-ls .tv-ls-field .lbl {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  font: 700 13px/1 var(--f-cinzel);
+  letter-spacing: 0.25em;
+  text-transform: uppercase;
+  color: #7a2212;
+}
+.tv-ls .tv-ls-field .lbl em {
+  font: italic 400 20px/1 var(--f-fell);
+  letter-spacing: 0;
+  text-transform: none;
+  color: #1c0f07;
+}
+.tv-ls .tv-ls-field input:not([type="range"]) {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+  padding: 4px 2px 6px;
+  border: 0;
+  border-bottom: 2px solid rgba(60, 30, 8, 0.55);
+  background: transparent;
+  font: italic 400 32px/1.1 var(--f-fell);
+  color: #1c0f07;
+  outline: none;
+  user-select: text;
+}
+.tv-ls .tv-ls-field input::placeholder {
+  color: rgba(60, 30, 8, 0.32);
+}
+.tv-ls .tv-ls-field input:focus-visible {
+  border-bottom-color: #7e140d;
+}
+/* peões dos oponentes: de cera quando escolhidos, só o contorno a lápis quando não */
+.tv-ls .tv-ls-pawns {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  gap: 8px;
+  margin-top: 12px;
+}
+.tv-ls .tv-ls-pawns button {
+  aspect-ratio: 1;
+  max-width: 54px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  border: 1.5px dashed rgba(60, 30, 8, 0.4);
+  transition: transform 0.25s cubic-bezier(0.3, 0.7, 0.3, 1.4), background 0.25s, border-color 0.25s, box-shadow 0.25s;
+}
+.tv-ls .tv-ls-pawns svg {
+  width: 56%;
+  height: 56%;
+  fill: rgba(60, 30, 8, 0.3);
+  transition: fill 0.25s;
+}
+.tv-ls .tv-ls-pawns button.on {
+  border: 1px solid #2a0302;
+  background: radial-gradient(circle at 35% 30%, #a3291d, #5a0a07 62%, #2a0302);
+  box-shadow: inset 0 1px 1px rgba(255, 170, 150, 0.4), inset 0 -2px 3px rgba(0, 0, 0, 0.5), 2px 4px 5px rgba(0, 0, 0, 0.45);
+  animation: tv-ls-pop 0.35s cubic-bezier(0.3, 0.7, 0.3, 1.5) backwards;
+}
+.tv-ls .tv-ls-pawns button.on svg {
+  fill: #e9c77a;
+  filter: drop-shadow(0 1px 0 rgba(0, 0, 0, 0.6));
+}
+.tv-ls .tv-ls-pawns button:hover {
+  transform: translateY(-3px);
+}
+@keyframes tv-ls-pop {
+  from { transform: scale(0.6); }
+}
+.tv-ls .tv-range {
+  margin-top: 14px;
+}
+.tv-ls .tv-ls-skulls {
+  display: flex;
+  gap: 7px;
+  margin-top: 6px;
+}
+.tv-ls .tv-ls-skulls i {
+  width: 12px;
+  height: 12px;
+  transform: rotate(45deg);
+  border: 1.5px solid #5e4024;
+  transition: background 0.2s;
+}
+.tv-ls .tv-ls-skulls i.on {
+  background: linear-gradient(135deg, #b23a2c, #5a0a07);
+  border-color: #3a0605;
+}
+.tv-ls .tv-ls-start {
+  display: flex;
+  width: 100%;
+  height: 58px;
+  margin-top: 30px;
+  font-size: 19px;
+}
+/* marcador da partida salva */
+.tv-ls .tv-ls-saved {
+  animation: tv-ls-in 0.6s cubic-bezier(0.2, 0.8, 0.25, 1) backwards;
+}
+.tv-ls .tv-ls-saved .inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 16px 22px;
+  transform: rotate(0.8deg);
+}
+.tv-ls .tv-ls-saved p {
+  margin: 6px 0 0;
+  font: italic 400 20px/1.2 var(--f-fell);
+  color: #1c0f07;
+}
+.tv-ls .tv-ls-saved .acts {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.tv-ls .tv-ls-saved .go {
+  height: 42px;
+  padding: 0 18px;
+  font-size: 14px;
+}
+.tv-ls .tv-ls-saved .tear {
+  font: italic 400 16px/1 var(--f-fell);
+  color: #6a120c;
+  text-decoration: underline;
+}
+@media (max-width: 520px) {
+  .tv-ls .tv-ls-sheet {
+    padding: 24px 20px 30px;
+  }
+  .tv-ls .tv-ls-sheet h1 {
+    font-size: 34px;
+  }
+  .tv-ls .tv-ls-pawns {
+    grid-template-columns: repeat(4, 1fr);
+    justify-items: center;
+  }
+  .tv-ls .tv-ls-saved .inner {
+    flex-direction: column;
+    align-items: flex-start;
+  }
 }

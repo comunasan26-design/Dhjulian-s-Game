@@ -1,12 +1,11 @@
 "use client";
 
-import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { botName, stepBots } from "@/game/bot/ai";
 import { type Action, applyAction, createGame, type Ctx, type GameState, type GameView, tick, viewFor } from "@/game/engine";
 import { Board } from "./game/Board";
 import { Button } from "./ui/Button";
-import { SkillSelect } from "./SkillSelect";
+import { LocalSetup } from "./tavern/LocalSetup";
 
 const STORAGE_KEY = "dg_local_game_v1";
 const ME = "voce";
@@ -184,56 +183,17 @@ export function LocalGame() {
   }
 
   return (
-    <main className="mx-auto w-full max-w-lg flex-1 px-4 py-8">
-      <Link href="/" className="text-sm text-muted hover:text-ink">
-        ← Início
-      </Link>
-      <div className="mt-3 rounded-2xl border border-edge bg-panel p-6">
-        <p className="text-sm uppercase tracking-[0.25em] text-gold">Modo local</p>
-        <h1 className="mt-1 font-display text-3xl">Jogar contra bots</h1>
-        <p className="mt-2 text-sm text-muted">
-          Tudo roda no seu navegador: não precisa de conta, de sala nem de internet depois de carregar. A partida fica salva neste
-          aparelho.
-        </p>
-        {ready && saved && saved.phase !== "FINISHED" && (
-          <div className="mt-4 rounded-lg border border-gold/50 bg-panel-2 p-3">
-            <p className="text-sm">
-              Partida salva: rodada {saved.round}, {saved.players.length} jogadores.
-            </p>
-            <div className="mt-2 flex gap-2">
-              <Button variant="primary" onClick={resume}>
-                Continuar
-              </Button>
-              <Button variant="ghost" onClick={quit}>
-                Descartar
-              </Button>
-            </div>
-          </div>
-        )}
-        <label className="mt-5 block text-sm text-muted">
-          Seu nome
-          <input
-            className="mt-1 w-full rounded-md border border-edge bg-bg px-3 py-2 text-ink outline-none focus:border-gold"
-            value={name}
-            maxLength={20}
-            onChange={(e) => setName(e.target.value)}
-          />
-        </label>
-        <label className="mt-4 flex items-center justify-between text-sm text-muted">
-          Quantidade de bots
-          <select className="rounded-md border border-edge bg-bg px-2 py-1 text-ink" value={bots} onChange={(e) => setBots(Number(e.target.value))}>
-            {[1, 2, 3, 4, 5, 6, 7, 8].map((n) => (
-              <option key={n} value={n}>
-                {n}
-              </option>
-            ))}
-          </select>
-        </label>
-        <SkillSelect className="mt-4" value={skill} onChange={setSkill} />
-        <Button variant="primary" size="lg" className="mt-6 w-full" onClick={start}>
-          ▶ Nova partida local
-        </Button>
-      </div>
-    </main>
+    <LocalSetup
+      saved={ready && saved && saved.phase !== "FINISHED" ? { round: saved.round, players: saved.players.length } : null}
+      name={name}
+      onName={setName}
+      bots={bots}
+      onBots={setBots}
+      skill={skill}
+      onSkill={setSkill}
+      onStart={start}
+      onResume={resume}
+      onDiscard={quit}
+    />
   );
 }

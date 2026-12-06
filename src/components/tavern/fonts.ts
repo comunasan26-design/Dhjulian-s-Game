@@ -6,7 +6,7 @@ const cinzel = Cinzel({ subsets: ["latin"], weight: ["600", "700", "800", "900"]
 const alegreya = Alegreya({ subsets: ["latin"], weight: ["400", "500", "700"], style: ["normal", "italic"], variable: "--tv-alegreya", display: "swap" });
 const fell = IM_Fell_English({ subsets: ["latin"], weight: "400", style: ["normal", "italic"], variable: "--tv-fell", display: "swap" });
 const fraktur = UnifrakturMaguntia({ subsets: ["latin"], weight: "400", variable: "--tv-fraktur", display: "swap" });
-const grenze = Grenze_Gotisch({ subsets: ["latin"], weight: ["500", "600", "700"], variable: "--tv-grenze", display: "swap" });
+const grenze = Grenze_Gotisch({ subsets: ["latin"], weight: ["400", "500", "600", "700"], variable: "--tv-grenze", display: "swap" });
 const abril = Abril_Fatface({ subsets: ["latin"], weight: "400", variable: "--tv-abril", display: "swap" });
 const playfairSc = Playfair_Display_SC({ subsets: ["latin"], weight: ["700", "900"], variable: "--tv-playfair", display: "swap" });
 
