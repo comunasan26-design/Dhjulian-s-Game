@@ -42,6 +42,7 @@ import {
   combatTags,
   computeCombat,
   equipCheck,
+  handLimit,
   playerSide,
   runeSockets,
   slotOf,
@@ -65,6 +66,7 @@ import {
   player,
   removeFromPlayer,
   rollD6,
+  saleGoldOf,
   uid,
 } from "./util";
 
@@ -358,7 +360,14 @@ function dispatch(state: GameState, p: PlayerState, a: Action, ctx: Ctx) {
       if (state.turnPhase === "KICK") fail("Chute a porta primeiro.");
       if (hasBlockingPrompts(state)) fail("Há escolhas pendentes; aguarde.");
       if (state.turn.ending) fail("Escolha as cartas da Caridade.");
-      if (state.turnPhase === "AFTER_DOOR") lootRoom(state, ctx, p);
+      if (state.turnPhase === "AFTER_DOOR") {
+        lootRoom(state, ctx, p);
+        // a carta do saque passou do limite: o jogador ajeita a mão antes de passar
+        if (p.hand.length > handLimit(state, p)) {
+          log(state, ctx, `✋ ${p.name} passou do limite da mão: descarte, coloque na mesa ou venda antes de passar o turno.`, "info", p.id);
+          return;
+        }
+      }
       clearOwl(state, p);
       requestEndTurn(state, ctx, p);
       return;
@@ -432,9 +441,15 @@ function dispatch(state: GameState, p: PlayerState, a: Action, ctx: Ctx) {
         const fx = cardFx(state, id, "vendaMultiplicador");
         if (fx) gold = Math.floor(gold * num(fx, "valor", 1));
       }
-      const levels = Math.floor(gold / RULES.ouroPorNivel);
+      const carried = saleGoldOf(state, p);
+      const total = carried + gold;
+      const levels = Math.floor(total / RULES.ouroPorNivel);
+      const rest = total - levels * RULES.ouroPorNivel;
+      p.saleGold = { round: state.round, gold: rest };
       for (const id of ids) discardFromPlayer(state, p, id);
-      log(state, ctx, `💰 ${p.name} vendeu ${ids.length} item(ns) por ${gold} de ouro.`, "info", p.id);
+      const extra = carried ? ` (+${carried} guardado = ${total})` : "";
+      const left = rest ? ` Sobram ${rest}/${RULES.ouroPorNivel} de ouro até o fim da rodada.` : "";
+      log(state, ctx, `💰 ${p.name} vendeu ${ids.length} item(ns) por ${gold} de ouro${extra}.${left}`, "info", p.id);
       if (levels > 0) gainLevels(state, p, levels, ctx, false, "venda de itens");
       return;
     }

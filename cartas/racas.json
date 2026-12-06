@@ -20,15 +20,15 @@
       {
         "id": "luzSagrada",
         "nome": "Luz Sagrada",
-        "texto": "Descarte 1 carta: +2 no combate (+4 a partir do nível 11); contra Mortos-vivos e Demônios o bônus dobra. 1x por combate.",
+        "texto": "Descarte 1 carta: +3 no combate (+5 a partir do nível 11); contra Mortos-vivos e Demônios o bônus dobra. 1x por combate.",
         "acao": "bonusCombate",
         "limite": "combate",
         "custo": {
           "descartar": 1
         },
-        "valor": 2,
+        "valor": 3,
         "valorPorNivel": {
-          "11": 4
+          "11": 5
         },
         "dobraContraTags": [
           "morto-vivo",
@@ -78,13 +78,13 @@
     "imagem": "rosto-draconato",
     "passiva": {
       "nome": "Escamas Dracônicas",
-      "texto": "+1 em combate (+2 a partir do nível 11); imune às Coisas Ruins de monstros Fogo e Dragão, exceto Lendários.",
+      "texto": "+2 em combate (+3 a partir do nível 11); imune às Coisas Ruins de monstros Fogo e Dragão, exceto Lendários.",
       "efeitos": [
         {
           "tipo": "forca",
-          "valor": 1,
+          "valor": 2,
           "valorPorNivel": {
-            "11": 2
+            "11": 3
           }
         },
         {
@@ -101,15 +101,15 @@
       {
         "id": "baforada",
         "nome": "Baforada",
-        "texto": "Descarte 3 cartas: +5 no combate (+7 a partir do nível 11); conta como dano de fogo. 1x por combate.",
+        "texto": "Descarte 2 cartas: +6 no combate (+8 a partir do nível 11); conta como dano de fogo. 1x por combate.",
         "acao": "bonusCombate",
         "limite": "combate",
         "custo": {
-          "descartar": 3
+          "descartar": 2
         },
-        "valor": 5,
+        "valor": 6,
         "valorPorNivel": {
-          "11": 7
+          "11": 8
         },
         "fogo": true
       }
@@ -137,12 +137,13 @@
       {
         "id": "disparoDuplo",
         "nome": "Disparo Duplo",
-        "texto": "Descarte 3 cartas: se você estiver ajudando outro jogador, o seu nível conta 2x. 1x por combate.",
+        "texto": "Descarte 2 cartas: se você estiver ajudando outro jogador, o seu nível conta 2x; se estiver lutando, some metade do seu nível (arredondado para cima). 1x por combate.",
         "acao": "nivelDobradoAjudando",
         "limite": "combate",
         "custo": {
-          "descartar": 3
-        }
+          "descartar": 2
+        },
+        "fracaoComoLutador": 0.5
       }
     ]
   },
@@ -180,13 +181,13 @@
     "imagem": "rosto-gigante",
     "passiva": {
       "nome": "Colosso",
-      "texto": "+2 em combate (+3 a partir do nível 11) e pode usar 2 itens Grandes; -1 em Fugir.",
+      "texto": "+3 em combate (+4 a partir do nível 11) e pode usar 2 itens Grandes; -1 em Fugir.",
       "efeitos": [
         {
           "tipo": "forca",
-          "valor": 2,
+          "valor": 3,
           "valorPorNivel": {
-            "11": 3
+            "11": 4
           }
         },
         {
@@ -217,7 +218,7 @@
     "imagem": "rosto-humano",
     "passiva": {
       "nome": "Versátil",
-      "texto": "Limite de mão +1. A partir do nível 11, pode ter 2 classes ao mesmo tempo.",
+      "texto": "Limite de mão +1. A partir do nível 6, pode ter 2 classes ao mesmo tempo.",
       "efeitos": [
         {
           "tipo": "limiteMao",
@@ -226,7 +227,7 @@
         {
           "tipo": "classesExtras",
           "quantidade": 1,
-          "nivelMinimo": 11
+          "nivelMinimo": 6
         }
       ]
     },
@@ -234,11 +235,11 @@
       {
         "id": "adaptacao",
         "nome": "Adaptação",
-        "texto": "Descarte 3 cartas: use um item restrito a outra raça ou classe até o fim do combate. 1x por turno.",
+        "texto": "Descarte 2 cartas: use um item restrito a outra raça ou classe até o fim do combate. 1x por turno.",
         "acao": "usarItemRestrito",
         "limite": "turno",
         "custo": {
-          "descartar": 3
+          "descartar": 2
         }
       }
     ]
@@ -249,11 +250,12 @@
     "imagem": "rosto-orc",
     "passiva": {
       "nome": "Sede de Sangue",
-      "texto": "Ao vencer sozinho um monstro de nível maior que o seu, sobe 1 nível extra (máx. 1 por rodada).",
+      "texto": "Ao vencer sozinho um monstro pelo menos 2 níveis acima do seu, sobe 1 nível extra (máx. 1 por rodada).",
       "efeitos": [
         {
           "tipo": "nivelExtraSozinhoContraMaior",
-          "quantidade": 1
+          "quantidade": 1,
+          "diferenca": 2
         }
       ]
     },
@@ -261,13 +263,14 @@
       {
         "id": "brutalidade",
         "nome": "Brutalidade",
-        "texto": "Descarte 2 cartas: o texto Especial da carta do monstro é ignorado neste combate. Não funciona em Lendários. 1x por combate.",
+        "texto": "Descarte 1 carta: o texto Especial da carta do monstro é ignorado neste combate e você ganha +2. Não funciona em Lendários. 1x por combate.",
         "acao": "ignorarEspecial",
         "limite": "combate",
         "custo": {
-          "descartar": 2
+          "descartar": 1
         },
-        "naoEmLendarios": true
+        "naoEmLendarios": true,
+        "valor": 2
       }
     ]
   },
@@ -289,11 +292,11 @@
       {
         "id": "pactoDiabolico",
         "nome": "Pacto Diabólico",
-        "texto": "Descarte 1 carta: passe uma maldição ativa em você para outro jogador. 1x por rodada.",
+        "texto": "Descarte 2 cartas: passe uma maldição ativa em você para outro jogador. 1x por rodada.",
         "acao": "passarMaldicao",
         "limite": "rodada",
         "custo": {
-          "descartar": 1
+          "descartar": 2
         }
       }
     ]
@@ -304,7 +307,7 @@
     "imagem": "redemoinho-elemental",
     "passiva": {
       "nome": "Afinidade Rúnica",
-      "texto": "Cada item pode ter 1 runa a mais, e cada runa equipada dá +1 extra (máx. +4).",
+      "texto": "Cada item pode ter 1 runa a mais, e cada runa equipada dá +1 extra (máx. +6); a partir do nível 11, +2 por runa (máx. +8).",
       "efeitos": [
         {
           "tipo": "encaixesExtras",
@@ -313,7 +316,13 @@
         {
           "tipo": "bonusPorRuna",
           "valor": 1,
-          "maximo": 4
+          "maximo": 6,
+          "valorPorNivel": {
+            "11": 2
+          },
+          "maximoPorNivel": {
+            "11": 8
+          }
         }
       ]
     },
@@ -371,10 +380,14 @@
     "imagem": "centauro",
     "passiva": {
       "nome": "Quatro Patas",
-      "texto": "+1 em Fugir; pode equipar 2 pares de botas; não pode usar montarias.",
+      "texto": "+2 em Fugir e +1 em combate; pode equipar 2 pares de botas; não pode usar montarias.",
       "efeitos": [
         {
           "tipo": "fugir",
+          "valor": 2
+        },
+        {
+          "tipo": "forca",
           "valor": 1
         },
         {
@@ -392,12 +405,9 @@
       {
         "id": "galope",
         "nome": "Galope",
-        "texto": "Descarte 1 carta: depois de vencer ou fugir de um combate, abra mais uma porta neste turno. 1x por turno seu.",
+        "texto": "Depois de vencer ou fugir de um combate, abra mais uma porta neste turno. 1x por turno seu.",
         "acao": "abrirOutraPorta",
-        "limite": "turnoProprio",
-        "custo": {
-          "descartar": 1
-        }
+        "limite": "turnoProprio"
       }
     ]
   },
@@ -454,9 +464,12 @@
       {
         "id": "pressagio",
         "nome": "Presságio",
-        "texto": "Coloque 1 carta da sua mão no topo do baralho de Portas e pegue a última carta do baralho de Portas. 1x por rodada.",
+        "texto": "Descarte 1 carta: coloque 1 carta da sua mão no topo do baralho de Portas e pegue a última carta do baralho de Portas. 1x por rodada.",
         "acao": "pressagio",
-        "limite": "rodada"
+        "limite": "rodada",
+        "custo": {
+          "descartar": 1
+        }
       }
     ]
   },
@@ -466,11 +479,11 @@
     "imagem": "tridente",
     "passiva": {
       "nome": "Filho das Marés",
-      "texto": "+2 em Fugir (foge automaticamente de monstros Aquáticos); +3 em combate contra monstros Aquáticos e imune às Coisas Ruins deles.",
+      "texto": "+1 em Fugir (foge automaticamente de monstros Aquáticos); +3 em combate contra monstros Aquáticos e imune às Coisas Ruins deles.",
       "efeitos": [
         {
           "tipo": "fugir",
-          "valor": 2
+          "valor": 1
         },
         {
           "tipo": "fugaAutomaticaContra",
@@ -497,19 +510,22 @@
       {
         "id": "tridente",
         "nome": "Tridente",
-        "texto": "Ameace um jogador de perder 1 nível caso ele não ajude você no combate; você pode oferecer tesouros. 1x por rodada.",
+        "texto": "Descarte 1 carta: ameace um jogador de perder 1 nível caso ele não ajude você no combate; você pode oferecer tesouros. 1x por rodada.",
         "acao": "ameacarAjuda",
         "limite": "rodada",
-        "perdeNiveis": 1
+        "perdeNiveis": 1,
+        "custo": {
+          "descartar": 1
+        }
       },
       {
         "id": "cantoSereia",
         "nome": "Canto da Sereia",
-        "texto": "Descarte 2 cartas: obrigue um jogador a ajudar você no combate; ele não pode recusar e não recebe tesouro. 1x por rodada.",
+        "texto": "Descarte 3 cartas: obrigue um jogador a ajudar você no combate; ele não pode recusar e não recebe tesouro. 1x por rodada.",
         "acao": "forcarAjuda",
         "limite": "rodada",
         "custo": {
-          "descartar": 2
+          "descartar": 3
         }
       }
     ]
@@ -520,15 +536,11 @@
     "imagem": "fada",
     "passiva": {
       "nome": "Asas Leves",
-      "texto": "+2 em Fugir; -1 em combate; não pode usar itens Grandes.",
+      "texto": "+2 em Fugir; não pode usar itens Grandes.",
       "efeitos": [
         {
           "tipo": "fugir",
           "valor": 2
-        },
-        {
-          "tipo": "forca",
-          "valor": -1
         },
         {
           "tipo": "semItensGrandes"
@@ -539,11 +551,11 @@
       {
         "id": "truqueFeerico",
         "nome": "Truque Feérico",
-        "texto": "Descarte 2 cartas: troque um item equipado seu por um item equipado de outro jogador no mesmo slot (exceto Lendários); o alvo pode descartar 2 cartas para impedir. 1x por turno seu, fora de combate.",
+        "texto": "Descarte 1 carta: troque um item equipado seu por um item equipado de outro jogador no mesmo slot (exceto Lendários); o alvo pode descartar 2 cartas para impedir. 1x por turno seu, fora de combate.",
         "acao": "trocarItem",
         "limite": "turnoProprio",
         "custo": {
-          "descartar": 2
+          "descartar": 1
         },
         "custoBloqueio": 2
       }
@@ -567,11 +579,11 @@
       {
         "id": "mordida",
         "nome": "Mordida",
-        "texto": "Após vencer um combate, descarte 2 cartas: roube 1 nível de um jogador de nível igual ou maior que o seu (nunca chega ao nível 20 assim). 1x por turno seu.",
+        "texto": "Após vencer um combate, descarte 1 carta: roube 1 nível de um jogador de nível igual ou maior que o seu (nunca chega ao nível 20 assim). 1x por turno seu.",
         "acao": "roubarNivel",
         "limite": "turnoProprio",
         "custo": {
-          "descartar": 2
+          "descartar": 1
         }
       }
     ]

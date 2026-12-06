@@ -35,7 +35,11 @@ export function MyArea() {
         <div>
           <p className="font-display text-lg text-gold-2">{me.name}</p>
           <p className="text-xs text-muted">
-            Força {me.power} · mão {hand.length}/{me.handLimit}
+            Força {me.power} ·{" "}
+            <span className={hand.length > me.handLimit ? "font-semibold text-red-300" : undefined}>
+              mão {hand.length}/{me.handLimit}
+            </span>
+            {me.saleGold > 0 && <span className="text-gold"> · 💰 {me.saleGold}/1000</span>}
             {me.streak > 0 && ` · Fúria ${me.streak}`}
             {me.hibernating && " · 🐢 no casco"}
             {me.ambushCount > 0 && ` · ⚠️ ${me.ambushCount} emboscada(s) na próxima porta`}

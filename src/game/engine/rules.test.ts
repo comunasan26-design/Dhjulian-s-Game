@@ -3,7 +3,7 @@ import { applyAction } from "./actions";
 import { createGame, startPlaying } from "./core";
 import type { Ctx, GameState } from "./state";
 import { computeCombat } from "./stats";
-import { newCard } from "./util";
+import { newCard, saleGoldOf } from "./util";
 
 /** RNG controlável: devolve os valores da fila (para d6 use valor-1) e depois 0. */
 function makeCtx(queue: number[] = []) {
@@ -129,21 +129,57 @@ describe("regras", () => {
     applyAction(state, "p1", { type: "KICK_DOOR" }, ctx);
   });
 
-  it("caridade: o excesso vai para o jogador de menor nível", () => {
+  it("limite da mão: sem Caridade, é preciso se livrar do excesso antes de passar o turno", () => {
     const { state, ctx } = setup();
-    P(state, "p0").level = 4;
-    P(state, "p1").level = 2;
-    P(state, "p2").level = 3;
     for (let i = 0; i < 7; i++) give(state, "p0", "levelup.critico");
     topDoor(state, "race.elfo");
     applyAction(state, "p0", { type: "KICK_DOOR" }, ctx); // carta vai para a mão (8 cartas)
-    applyAction(state, "p0", { type: "END_TURN" }, ctx); // saqueia (9) e pede caridade
-    const pr = state.prompts.find((p) => p.kind === "charity")!;
-    expect(pr.data.count).toBe(4);
-    const cards = P(state, "p0").hand.slice(0, 4);
-    applyAction(state, "p0", { type: "ANSWER", promptId: pr.id, answer: { cardIds: cards } }, ctx);
-    expect(P(state, "p1").hand.length).toBe(4);
+    applyAction(state, "p0", { type: "END_TURN" }, ctx); // saqueia (9) e para: mão acima do limite
+    expect(state.order[state.currentIdx]).toBe("p0");
+    expect(state.prompts.some((p) => p.kind === "charity")).toBe(false);
+    expect(() => applyAction(state, "p0", { type: "END_TURN" }, ctx)).toThrow(/limite/);
+    for (const id of P(state, "p0").hand.slice(0, 4)) applyAction(state, "p0", { type: "DISCARD", cardId: id }, ctx);
+    applyAction(state, "p0", { type: "END_TURN" }, ctx);
     expect(state.order[state.currentIdx]).toBe("p1");
+    expect(P(state, "p1").hand.length).toBe(0); // ninguém recebe doação
+  });
+
+  it("vender: o ouro que sobra fica guardado até o fim da rodada", () => {
+    const { state, ctx } = setup();
+    const p0 = P(state, "p0");
+    const hat = give(state, "p0", "item.chapeu-arcano", "carried"); // 400
+    const plate = give(state, "p0", "item.placas", "carried"); // 600
+    const boots = give(state, "p0", "item.botas-silenciosas", "carried"); // 400
+    topDoor(state, "race.elfo");
+    applyAction(state, "p0", { type: "KICK_DOOR" }, ctx);
+    applyAction(state, "p0", { type: "SELL", cardIds: [hat] }, ctx);
+    expect(p0.level).toBe(1);
+    expect(saleGoldOf(state, p0)).toBe(400);
+    applyAction(state, "p0", { type: "SELL", cardIds: [plate] }, ctx);
+    expect(p0.level).toBe(2);
+    expect(saleGoldOf(state, p0)).toBe(0);
+    applyAction(state, "p0", { type: "SELL", cardIds: [boots] }, ctx);
+    expect(saleGoldOf(state, p0)).toBe(400);
+    state.round += 1; // a rodada acabou
+    expect(saleGoldOf(state, p0)).toBe(0);
+  });
+
+  it("Orc: o nível extra só vem contra monstro pelo menos 2 níveis acima", () => {
+    const win = (myLevel: number, monster: string) => {
+      const { state, ctx } = setup();
+      const p0 = P(state, "p0");
+      p0.race = newCard(state, "race.orc");
+      p0.level = myLevel;
+      give(state, "p0", "item.espada-vorpal", "equipped");
+      topDoor(state, monster);
+      applyAction(state, "p0", { type: "KICK_DOOR" }, ctx);
+      applyAction(state, "p0", { type: "RESOLVE" }, ctx);
+      applyAction(state, "p1", { type: "PASS" }, ctx);
+      applyAction(state, "p2", { type: "PASS" }, ctx);
+      return p0.level - myLevel;
+    };
+    expect(win(3, "monster.zumbi")).toBe(1); // nível 4: só 1 acima
+    expect(win(4, "monster.harpia")).toBe(2); // nível 6: 2 acima, +1 extra
   });
 
   it("vender: 1.000 de ouro = 1 nível, nunca o 20", () => {
@@ -207,7 +243,7 @@ describe("regras", () => {
     topDoor(state, "monster.esqueleto"); // nível 3, morto-vivo
     applyAction(state, "p0", { type: "KICK_DOOR" }, ctx);
     applyAction(state, "p0", { type: "ABILITY", key: "race.divino#luzSagrada", discard: [a], params: {} }, ctx);
-    expect(computeCombat(state)!.playerTotal).toBe(2 + 4);
+    expect(computeCombat(state)!.playerTotal).toBe(2 + 6); // +3 dobrado
     expect(() => applyAction(state, "p0", { type: "ABILITY", key: "race.divino#luzSagrada", discard: [b], params: {} }, ctx)).toThrow();
   });
 
@@ -348,7 +384,7 @@ describe("regras", () => {
   it("Canto da Sereia: o jogador encantado ajuda quem o obrigou, mesmo contra a Naga", () => {
     const { state, ctx } = setup(3);
     P(state, "p0").race = newCard(state, "race.tritao");
-    const cards = [give(state, "p0", "levelup.treino"), give(state, "p0", "levelup.critico")];
+    const cards = [give(state, "p0", "levelup.treino"), give(state, "p0", "levelup.critico"), give(state, "p0", "levelup.critico")];
     topDoor(state, "monster.naga"); // seduz o ajudante
     applyAction(state, "p0", { type: "KICK_DOOR" }, ctx);
     applyAction(state, "p0", { type: "ABILITY", key: "race.tritao#cantoSereia", discard: cards, params: { player: "p1" } }, ctx);

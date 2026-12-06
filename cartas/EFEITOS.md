@@ -188,10 +188,12 @@ Bônus para cada runa engastada em itens equipados.
 | Parâmetro | Tipo | Obrigatório | O que faz |
 |---|---|---|---|
 | `valor` | numero | sim | quanto soma (use número negativo para tirar) |
+| `valorPorNivel` | porNivel | não | muda "valor" a partir de certos níveis, ex.: { "11": 4 } |
 | `maximo` | numero | não | bônus máximo |
+| `maximoPorNivel` | porNivel | não | muda "maximo" a partir de certos níveis, ex.: { "11": 4 } |
 
 ```json
-{"tipo":"bonusPorRuna","valor":2,"maximo":2}
+{"tipo":"bonusPorRuna","valor":2}
 ```
 
 ### `bonusPorItem`
@@ -331,9 +333,10 @@ Ao vencer sozinho um monstro de nível maior que o seu, sobe níveis extras (1x 
 | Parâmetro | Tipo | Obrigatório | O que faz |
 |---|---|---|---|
 | `quantidade` | numero | sim | quantidade |
+| `diferenca` | numero | não | quantos níveis o monstro precisa estar acima do seu (padrão 1) |
 
 ```json
-{"tipo":"nivelExtraSozinhoContraMaior","quantidade":2}
+{"tipo":"nivelExtraSozinhoContraMaior","quantidade":2,"diferenca":2}
 ```
 
 ### `comprarAoAmaldicoar`
@@ -391,10 +394,15 @@ Poções que você usa têm efeito dobrado.
 
 ### `tesouroExtraEscolhe`
 
-Ao vencer, compra 1 tesouro extra e descarta 1 dos tesouros comprados.
+Ao vencer, compra tesouros extras e descarta 1 dos tesouros comprados.
+
+| Parâmetro | Tipo | Obrigatório | O que faz |
+|---|---|---|---|
+| `extras` | numero | não | quantos tesouros extras compra (padrão 1) |
+| `extrasPorNivel` | porNivel | não | muda "extras" a partir de certos níveis, ex.: { "11": 4 } |
 
 ```json
-{"tipo":"tesouroExtraEscolhe"}
+{"tipo":"tesouroExtraEscolhe","extras":2,"extrasPorNivel":"exemplo"}
 ```
 
 ### `tesouroExtraContra`
@@ -492,8 +500,12 @@ Soma bônus ao seu lado do combate.
 
 Se você estiver ajudando, seu nível conta em dobro.
 
+| Parâmetro | Tipo | Obrigatório | O que faz |
+|---|---|---|---|
+| `fracaoComoLutador` | numero | não | se você estiver lutando, soma esta fração do seu nível (arredondada para cima) |
+
 ```json
-{"acao":"nivelDobradoAjudando"}
+{"acao":"nivelDobradoAjudando","fracaoComoLutador":2}
 ```
 
 ### `itemDaMaoParaLado`
@@ -532,9 +544,11 @@ O texto Especial de um monstro é ignorado neste combate.
 | Parâmetro | Tipo | Obrigatório | O que faz |
 |---|---|---|---|
 | `naoEmLendarios` | sim/nao | não | não funciona em Lendários |
+| `valor` | numero | não | bônus de combate extra para o seu lado |
+| `valorPorNivel` | porNivel | não | muda "valor" a partir de certos níveis, ex.: { "11": 4 } |
 
 ```json
-{"acao":"ignorarEspecial","naoEmLendarios":true}
+{"acao":"ignorarEspecial"}
 ```
 
 ### `passarMaldicao`
@@ -761,10 +775,15 @@ Anule um Monstro Errante que entrou em qualquer combate.
 
 ### `duplicata`
 
-Coloque um monstro da mão lutando do seu lado (soma metade do nível); ninguém mais pode ajudar.
+Coloque um monstro da mão lutando do seu lado (soma uma fração do nível dele); ninguém mais pode ajudar.
+
+| Parâmetro | Tipo | Obrigatório | O que faz |
+|---|---|---|---|
+| `fracaoNivel` | numero | não | fração do nível do monstro que soma (padrão 0.5) |
+| `arredondar` | texto | não | como arredondar a fração |
 
 ```json
-{"acao":"duplicata"}
+{"acao":"duplicata","fracaoNivel":2,"arredondar":"cima"}
 ```
 
 ### `dobrarFuria`

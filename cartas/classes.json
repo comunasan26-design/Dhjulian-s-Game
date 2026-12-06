@@ -5,10 +5,17 @@
     "imagem": "escudo-e-espada",
     "passiva": {
       "nome": "Mestre de Armas",
-      "texto": "Vence empates em combate.",
+      "texto": "Vence empates em combate e ganha +1 em combate (+2 a partir do nível 11).",
       "efeitos": [
         {
           "tipo": "venceEmpates"
+        },
+        {
+          "tipo": "forca",
+          "valor": 1,
+          "valorPorNivel": {
+            "11": 2
+          }
         }
       ]
     },
@@ -176,10 +183,10 @@
       {
         "id": "escudoFe",
         "nome": "Escudo da Fé",
-        "texto": "Assuma as Coisas Ruins de outro jogador (incluindo a morte); depois de aplicadas, compre 3 Tesouros. 1x por rodada.",
+        "texto": "Assuma as Coisas Ruins de outro jogador (incluindo a morte); depois de aplicadas, compre 4 Tesouros. 1x por rodada.",
         "acao": "assumirCoisasRuins",
         "limite": "rodada",
-        "tesouros": 3
+        "tesouros": 4
       }
     ]
   },
@@ -205,11 +212,11 @@
       {
         "id": "esmagar",
         "nome": "Esmagar",
-        "texto": "Descarte a mão inteira (mín. 4 cartas): cancele todos os bônus que outros jogadores deram ao monstro neste combate (Monstros Errantes ficam). 1x por combate.",
+        "texto": "Descarte a mão inteira (mín. 5 cartas): cancele todos os bônus que outros jogadores deram ao monstro neste combate (Monstros Errantes ficam). 1x por combate.",
         "acao": "cancelarBonusMonstro",
         "limite": "combate",
         "custo": {
-          "descartarMao": 4
+          "descartarMao": 5
         }
       }
     ]
@@ -220,10 +227,11 @@
     "imagem": "alaude",
     "passiva": {
       "nome": "Sorte do Bardo",
-      "texto": "Ao vencer um combate, compre 1 Tesouro extra e descarte 1 dos tesouros comprados.",
+      "texto": "Ao vencer um combate, compre 2 Tesouros extras e descarte 1 dos tesouros comprados.",
       "efeitos": [
         {
-          "tipo": "tesouroExtraEscolhe"
+          "tipo": "tesouroExtraEscolhe",
+          "extras": 2
         }
       ]
     },
@@ -308,21 +316,21 @@
     "imagem": "punho",
     "passiva": {
       "nome": "Corpo Treinado",
-      "texto": "Sem itens nas mãos: +2 em combate e +1 em Fugir (+4 e +2 a partir do nível 11).",
+      "texto": "Sem itens nas mãos: +3 em combate e +2 em Fugir (+5 e +3 a partir do nível 11).",
       "efeitos": [
         {
           "tipo": "forca",
-          "valor": 2,
+          "valor": 3,
           "valorPorNivel": {
-            "11": 4
+            "11": 5
           },
           "seMaosLivres": true
         },
         {
           "tipo": "fugir",
-          "valor": 1,
+          "valor": 2,
           "valorPorNivel": {
-            "11": 2
+            "11": 3
           },
           "seMaosLivres": true
         }
@@ -332,11 +340,11 @@
       {
         "id": "pazInterior",
         "nome": "Paz Interior",
-        "texto": "Descarte 2 cartas: encerre o combate sem vencer nem perder; o monstro é descartado, sem nível, tesouro ou Coisas Ruins. Não funciona em Lendários. 1x por rodada.",
+        "texto": "Descarte 1 carta: encerre o combate sem vencer nem perder; o monstro é descartado, sem nível, tesouro ou Coisas Ruins. Não funciona em Lendários. 1x por rodada.",
         "acao": "encerrarCombate",
         "limite": "rodada",
         "custo": {
-          "descartar": 2
+          "descartar": 1
         },
         "naoEmLendarios": true
       }
@@ -348,11 +356,19 @@
     "imagem": "arco",
     "passiva": {
       "nome": "Rastreador",
-      "texto": "+1 em Fugir; ao derrotar um monstro Animal ou Voador, compre 1 Tesouro extra.",
+      "texto": "+2 em Fugir; +2 em combate contra monstros Animal ou Voador e, ao derrotar um deles, compre 1 Tesouro extra.",
       "efeitos": [
         {
           "tipo": "fugir",
-          "valor": 1
+          "valor": 2
+        },
+        {
+          "tipo": "bonusContra",
+          "tags": [
+            "animal",
+            "voador"
+          ],
+          "valor": 2
         },
         {
           "tipo": "tesouroExtraContra",
@@ -398,12 +414,14 @@
       {
         "id": "duplicata",
         "nome": "Duplicata",
-        "texto": "Descarte 2 cartas e coloque em campo um monstro da mão: ele luta do seu lado e soma metade do nível dele (arredondado para cima) ao seu combate; outros jogadores não podem se juntar a você. 1x por combate.",
+        "texto": "Descarte 3 cartas e coloque em campo um monstro da mão: ele luta do seu lado e soma metade do nível dele (arredondado para baixo) ao seu combate; outros jogadores não podem se juntar a você. 1x por combate.",
         "acao": "duplicata",
         "limite": "combate",
         "custo": {
-          "descartar": 2
-        }
+          "descartar": 3
+        },
+        "fracaoNivel": 0.5,
+        "arredondar": "baixo"
       }
     ]
   },
@@ -446,7 +464,7 @@
     "imagem": "engrenagem-e-martelo",
     "passiva": {
       "nome": "Bancada Portátil",
-      "texto": "Escolha 1 slot entre capacete, peitoral, calças, botas ou colar: você pode equipar um segundo item nele, que dá metade do bônus. No nível 11, escolha outro slot.",
+      "texto": "Escolha 1 slot entre capacete, peitoral, calças, botas ou colar: você pode equipar um segundo item nele, que dá metade do bônus. Nos níveis 6 e 11, escolha mais um slot.",
       "efeitos": [
         {
           "tipo": "slotExtraMetade",
@@ -459,7 +477,8 @@
           ],
           "quantidade": 1,
           "quantidadePorNivel": {
-            "11": 2
+            "6": 2,
+            "11": 3
           }
         }
       ]
@@ -468,11 +487,11 @@
       {
         "id": "infusao",
         "nome": "Infusão",
-        "texto": "Descarte 3 cartas: dobre o bônus de 1 item equipado (seu ou de um aliado no combate) até o fim do combate. 1x por combate.",
+        "texto": "Descarte 2 cartas: dobre o bônus de 1 item equipado (seu ou de um aliado no combate) até o fim do combate. 1x por combate.",
         "acao": "dobrarItem",
         "limite": "combate",
         "custo": {
-          "descartar": 3
+          "descartar": 2
         }
       }
     ]

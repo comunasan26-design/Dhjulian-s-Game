@@ -179,7 +179,9 @@ export async function flowSell(api: GameApi, picker: Picker) {
   });
   const chosen = await picker.pickMany({
     title: "Vender itens",
-    description: "1.000 de ouro = 1 nível (nunca o nível 20). O ouro que sobrar é perdido.",
+    description:
+      "1.000 de ouro = 1 nível (nunca o nível 20). O ouro que sobrar fica guardado para completar com outras vendas até o fim da rodada." +
+      (api.me.saleGold > 0 ? ` Você já tem ${api.me.saleGold}/1000 guardado.` : ""),
     options: ids.map((id) => {
       const d = api.def(id) as CardDef & { price: number };
       return { value: id, label: d.name, sub: `${d.price} de ouro`, card: id };
@@ -188,7 +190,11 @@ export async function flowSell(api: GameApi, picker: Picker) {
   });
   if (!chosen) return;
   const gold = chosen.reduce((a, id) => a + ((api.def(id) as { price?: number })?.price ?? 0), 0);
-  const ok = await picker.confirm(`Vender ${chosen.length} item(ns)?`, `Valor base: ${gold} de ouro (runas e Carta do Rei somam mais).`);
+  const saved = api.me.saleGold > 0 ? ` + ${api.me.saleGold} guardado = ${gold + api.me.saleGold}` : "";
+  const ok = await picker.confirm(
+    `Vender ${chosen.length} item(ns)?`,
+    `Valor base: ${gold} de ouro${saved} (runas e Carta do Rei somam mais).`,
+  );
   if (!ok) return;
   return api.act({ type: "SELL", cardIds: chosen });
 }

@@ -22,6 +22,7 @@ export function TurnControls() {
   const current = view.players.find((p) => p.id === view.currentPlayerId);
   const blocking = view.prompts.some((p) => p.blocking);
   const isOwlin = me.passives.includes("olhosDaNoite");
+  const overLimit = Math.max(0, (me.hand?.length ?? me.handCount) - me.handLimit);
   const canSkip = !myTurn && current && !current.online && now - view.lastActionAt > 45_000;
 
   if (view.phase === "SETUP") {
@@ -52,6 +53,17 @@ export function TurnControls() {
           <span className="text-muted"> · {PHASE_LABEL[view.turnPhase]}</span>
         </p>
         {view.turn.ending && myTurn && <p className="text-xs text-gold">Escolha as cartas da Caridade para encerrar.</p>}
+        {myTurn && !view.turn.ending && overLimit > 0 && view.turnPhase !== "KICK" && (
+          <p className="text-xs text-red-300">
+            ✋ Mão acima do limite ({me.hand?.length ?? me.handCount}/{me.handLimit}): descarte, coloque na mesa ou venda {overLimit} carta(s) para
+            poder passar o turno.
+          </p>
+        )}
+        {myTurn && me.saleGold > 0 && (
+          <p className="text-xs text-gold">
+            💰 Ouro de vendas guardado: {me.saleGold}/1000 · venda mais itens para completar um nível (zera no fim da rodada).
+          </p>
+        )}
       </div>
       {myTurn && view.turnPhase === "KICK" && (
         <Button variant="primary" size="lg" disabled={api.busy || blocking} onClick={() => api.act({ type: "KICK_DOOR" })}>
@@ -81,7 +93,13 @@ export function TurnControls() {
         </>
       )}
       {myTurn && view.turnPhase === "END" && !view.turn.ending && (
-        <Button variant="primary" size="lg" disabled={api.busy || blocking || !!view.reward} onClick={() => api.act({ type: "END_TURN" })}>
+        <Button
+          variant="primary"
+          size="lg"
+          disabled={api.busy || blocking || !!view.reward || overLimit > 0}
+          title={overLimit > 0 ? `Mão acima do limite: livre-se de ${overLimit} carta(s) primeiro.` : undefined}
+          onClick={() => api.act({ type: "END_TURN" })}
+        >
           ⏭️ Encerrar turno
         </Button>
       )}

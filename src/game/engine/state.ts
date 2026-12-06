@@ -11,6 +11,8 @@ export const TIMERS = {
   loot: 30_000,
   trade: 60_000,
   afkSkip: 45_000,
+  /** Partilha dos tesouros depois da vitória (ajudante/Bardo). */
+  distribute: 120_000,
 };
 
 export interface CardInst {
@@ -61,6 +63,8 @@ export interface PlayerState {
   needsNewHand: boolean;
   hibernating: boolean;
   artificeSlots: Slot[];
+  /** Ouro de vendas que não completou um nível; vale até o fim da rodada. */
+  saleGold?: { round: number; gold: number };
   /** Níveis perdidos na rodada atual (para Cura, Gnoll). */
   lostRound: number;
   lostRoundAmount: number;
@@ -129,7 +133,7 @@ export interface CombatState {
   /** Ajudante passou para o lado do monstro (Naga / Ilusão Traidora). */
   helperTraitor: boolean;
   monsters: CombatMonster[];
-  allies: { cardId: string; by: string }[];
+  allies: { cardId: string; by: string; /** Quanto soma ao combate (Duplicata). */ value?: number }[];
   playerMods: Mod[];
   monsterSideMods: Mod[];
   /** Modificadores de Fugir por jogador (poções). */
