@@ -85,8 +85,11 @@ voltar para um banco externo (PostgreSQL).
   quadril, cintura e coxas (feminino).
 - **Modelo**: corpo, roupa colante, olhos, cílios e os “targets” de forma vêm do [MakeHuman](https://github.com/makehumancommunity/makehuman)
   (licença CC0). `npm run personagem` baixa esses arquivos (numa versão fixa do repositório), recorta a roupa (túnica,
-  calça, botas, cinto), gera os cabelos e grava tudo em `public/personagem/corpo.bin` e `cabelo.bin`. No navegador os
-  controles só somam os targets (instantâneo). São de ~27 mil a ~30 mil triângulos, conforme o cabelo.
+  calça, botas), gera os cabelos e grava tudo em `public/personagem/corpo.bin` e `cabelo.bin`. No navegador os
+  controles só somam os targets (instantâneo); a saia e o cinto são refeitos a cada mudança a partir do contorno do
+  quadril. São de ~27 mil a ~30 mil triângulos, conforme o cabelo.
+- **Cabelo**: mechas penteadas sobre a cabeça (`scripts/cabelo.mts`), cada uma uma fita fina com uma textura de fios
+  desenhada no navegador (sem imagem para baixar), por cima de uma “touca” na cor da raiz.
 
 ## Carregamento das páginas
 
