@@ -8,7 +8,7 @@
  *   - posições dos vértices (metros) e faces (quadriláteros) do corpo, da roupa colante, da saia, das pestanas
  *     e das esferas dos olhos;
  *   - cada target como lista esparsa (índice + deslocamento em Int16 de 10 µm).
- * O cabelo é gerado aqui também (mechas modeladas por campo de distância e simplificadas), um por sexo e tamanho.
+ * O cabelo é gerado aqui também (mechas em fitas com textura de fios, sobre uma touca), um por sexo e tamanho.
  *
  * Os arquivos do MakeHuman (malha, targets) são CC0 (domínio público): https://github.com/makehumancommunity/makehuman
  */
@@ -105,43 +105,7 @@ const both = async (name: string, w = 1): Promise<[Target, number][]> => [
 ];
 
 /** Os controles do editor. Cada um é uma soma de targets do MakeHuman. */
-/**
- * Só a forma do target em volta dos olhos (elipsoide com borda suave), sem o deslocamento da cabeça inteira:
- * tira o deslocamento médio da vizinhança de cada olho (o target de etnia também muda altura e proporções).
- */
-function aroundEyes(t: Target, base: Base): Target {
-  const J = joints(base);
-  const eyes = [J["l-eye"], J["r-eye"]];
-  const P = (i: number): V3 => [base.pos[i * 3], base.pos[i * 3 + 1], base.pos[i * 3 + 2]];
-  const ref = eyes.map((e) => {
-    const m: V3 = [0, 0, 0];
-    let n = 0;
-    for (const [i, d] of t)
-      if (Math.hypot(...sub(P(i), e)) < 0.05) {
-        for (let k = 0; k < 3; k++) m[k] += d[k];
-        n++;
-      }
-    return m.map((v) => v / (n || 1)) as V3;
-  });
-  const out: Target = new Map();
-  for (const [i, d] of t) {
-    let w = 0, best = 0;
-    eyes.forEach((e, k) => {
-      const p = P(i);
-      const q = Math.hypot((p[0] - e[0]) / 0.024, (p[1] - e[1]) / 0.018, (p[2] - e[2]) / 0.03);
-      const s = Math.max(0, Math.min(1, (1.5 - q) / 0.7));
-      const ww = s * s * (3 - 2 * s);
-      if (ww > w) {
-        w = ww;
-        best = k;
-      }
-    });
-    if (w > 0) out.set(i, [(d[0] - ref[best][0]) * w, (d[1] - ref[best][1]) * w, (d[2] - ref[best][2]) * w]);
-  }
-  return out;
-}
-
-async function targets(base: Base): Promise<Record<string, Target>> {
+async function targets(): Promise<Record<string, Target>> {
   const eth = ["african", "asian", "caucasian"];
   const macro = async (sex: string) => mix(await Promise.all(eth.map(async (e) => [await loadTarget(`macrodetails/${e}-${sex}-young`), 1 / 3] as [Target, number])));
   const prop = (sex: string) => loadTarget(`macrodetails/proportions/${sex}-young-averagemuscle-averageweight-idealproportions`);
@@ -176,23 +140,16 @@ async function targets(base: Base): Promise<Record<string, Target>> {
       ...(await both("ears/%-ear-scale-vert-incr", 0.6)),
       ...(await both("ears/%-ear-rot-backward", 0.5)),
     ]),
-    // pálpebra sem dobra: o olho do MakeHuman "asiático" menos a média das etnias, só em volta dos olhos
+    // olhos monólidos: a dobra da pálpebra desce e fica cheia (sem vinco), prega no canto de dentro (epicanto),
+    // canto de fora um pouco para cima, abertura um pouco menor e sem bolsa embaixo. Só targets dos olhos: nada de
+    // mexer no resto do rosto (o target de etnia deixava a órbita funda e uma bolsa estranha sob o olho)
     monolid: mix([
-      [
-        aroundEyes(
-          mix([
-            [await loadTarget("macrodetails/asian-female-young"), 0.5],
-            [await loadTarget("macrodetails/asian-male-young"), 0.5],
-            [await macro("female"), -0.5],
-            [await macro("male"), -0.5],
-          ]),
-          base,
-        ),
-        1.5,
-      ],
+      ...(await both("eyes/%-eye-eyefold-down")),
+      ...(await both("eyes/%-eye-eyefold-convex", 0.8)),
       ...(await both("eyes/%-eye-epicanthus-in")),
-      ...(await both("eyes/%-eye-eyefold-convex")),
-      ...(await both("eyes/%-eye-eyefold-down", 0.6)),
+      ...(await both("eyes/%-eye-corner2-up", 0.5)),
+      ...(await both("eyes/%-eye-height2-decr", 0.4)),
+      ...(await both("eyes/%-eye-bag-decr", 0.5)),
     ]),
   };
 }
@@ -248,7 +205,8 @@ function tightsRegions(base: Base, J: Record<string, V3>): Uint8Array {
     const foot = Math.min(seg(c, J[`${s}-ankle`], J[`${s}-foot-1`])[0], seg(c, J[`${s}-foot-1`], J[`${s}-foot-2`])[0]);
     const leg = Math.min(thigh[0], shin[0], foot);
     if (arm < torso && arm < leg) out[k] = REGION.top;
-    else if (leg < torso - 0.004 || c[1] < y("pelvis") - 0.03) {
+    // (do cinto para cima é sempre túnica: nada de pedaço da calça aparecendo acima do cinto nas costas e nos lados)
+    else if ((leg < torso - 0.004 && c[1] < belt[0]) || c[1] < y("pelvis") - 0.03) {
       out[k] = foot <= Math.min(thigh[0], shin[0]) || (shin[0] <= thigh[0] && shin[1] > 0.32) ? REGION.boots : REGION.pants;
     } else if (c[1] < belt[0]) out[k] = REGION.pants;
     else if (c[1] < belt[1]) out[k] = REGION.belt;
@@ -378,7 +336,7 @@ const JOINTS = ["head", "head-2", "neck", "l-eye", "r-eye", "pelvis", "spine-1",
 
 async function main() {
   const base = await loadBase();
-  const tg = await targets(base);
+  const tg = await targets();
   const J = joints(base);
   const regions = tightsRegions(base, J);
   const hidden = hiddenBody(base, regions);
@@ -530,7 +488,7 @@ async function main() {
   // ---- cabelos (um por sexo e tamanho)
   const remapT = (t: Target) => [...t].filter(([i]) => used.has(i)).map(([i, d]) => [used.get(i)!, d] as const);
   const ears = new Set(remapT(tg.elf).map(([i]) => i));
-  const hairOut: Record<string, { verts: number; tris: number; pos: number; index: number; bind: number }> = {};
+  const hairOut: Record<string, { verts: number; tris: number; pos: number; uv: number; index: number; bind: number; cap: { off: number; n: number }; edge: { off: number; n: number }; center: number[] }> = {};
   const hairChunks: { chunks: Uint8Array[]; off: number } = { chunks: [], off: 0 };
   const hpush = (a: ArrayBufferView) => {
     const b = new Uint8Array(a.buffer, a.byteOffset, a.byteLength);
@@ -578,20 +536,30 @@ async function main() {
     const bodyV = [...new Set(parts.body.flat())];
     const headV = bodyV.filter((v) => P[v * 3 + 1] > neck[1] - 0.04);
     const torsoV = [...new Set(parts["helper-tights"].filter((_, k) => tightsRegion[k] === REGION.top || tightsRegion[k] === REGION.belt).flat())];
-    const head: Head = { P, N, head: headV, collide: [...headV, ...torsoV], ears, eye, top: pj("head-2"), neck, female };
+    const top = Math.max(...headV.map((v) => P[v * 3 + 1]));
+    const head: Head = { P, N, faces: parts.body, head: headV, collide: [...headV, ...torsoV], ears, eye, top: [0, top, 0], neck, female };
     for (let size = 0; size < 4; size++) {
       const t0 = Date.now();
-      const m = await makeHair(head, size, TRIS[size]);
+      const m = makeHair(head, size, TRIS[size]);
       const key = `${female ? "f" : "m"}${size}`;
-      const q = Int16Array.from(m.pos, (v) => Math.round(v / 1e-4));
-      hairOut[key] = { verts: m.pos.length / 3, tris: m.index.length / 3, pos: hpush(q), index: hpush(Uint16Array.from(m.index)), bind: hpush(m.bind) };
-      console.log(`cabelo ${key}: ${m.index.length / 3} triângulos (${((Date.now() - t0) / 1000).toFixed(1)} s)`);
+      hairOut[key] = {
+        verts: m.pos.length / 3,
+        tris: m.index.length / 3,
+        pos: hpush(Int16Array.from(m.pos, (v) => Math.round(v / 1e-4))),
+        uv: hpush(Uint8Array.from(m.uv, (v) => Math.round(Math.max(0, Math.min(1, v)) * 255))),
+        index: hpush(Uint16Array.from(m.index)),
+        bind: hpush(m.bind),
+        cap: { off: hpush(m.cap), n: m.cap.length },
+        edge: { off: hpush(m.edge), n: m.edge.length },
+        center: m.center.map((v) => Math.round(v * 1e4) / 1e4),
+      };
+      console.log(`cabelo ${key}: ${m.index.length / 3} triângulos em fitas + ${m.cap.length / 3} da touca (${((Date.now() - t0) / 1000).toFixed(1)} s)`);
     }
   }
   {
     const json = new TextEncoder().encode(JSON.stringify(hairOut));
     const head = new Uint8Array(8 + json.length + ((4 - (json.length % 4)) % 4));
-    head.set(new TextEncoder().encode("MHH1"), 0);
+    head.set(new TextEncoder().encode("MHH2"), 0);
     new DataView(head.buffer).setUint32(4, head.length, true);
     head.set(json, 8);
     mkdirSync(OUT, { recursive: true });

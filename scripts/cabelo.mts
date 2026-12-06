@@ -1,12 +1,11 @@
 /**
  * Gera os cabelos do personagem (usado por scripts/personagem.mts).
  *
- * Cada cabelo é um monte de mechas: nascem no couro cabeludo, são penteadas para longe da risca, caem com a
- * gravidade e desviam da cabeça, do rosto e dos ombros. Cada mecha vira uma corrente de cápsulas; a união suave
- * de todas forma um campo de distância, que vira malha (surface nets) e é simplificada (meshoptimizer).
+ * Cada cabelo é um monte de mechas: nascem no couro cabeludo, são penteadas (para longe da risca na frente, a partir
+ * do redemoinho atrás), caem com a gravidade e desviam da cabeça, do rosto e dos ombros. Cada mecha vira uma fita
+ * fina ("card") deitada sobre a cabeça, onde o navegador desenha uma textura de fios (veja src/components/avatar/hair.ts).
+ * Por baixo das fitas, uma touca: as faces do couro cabeludo pintadas na cor do cabelo, para não aparecer pele.
  */
-import { MeshoptSimplifier } from "meshoptimizer";
-
 export type V3 = [number, number, number];
 
 export interface Head {
@@ -14,6 +13,8 @@ export interface Head {
   P: Float32Array;
   /** normais por vértice (só valem para os vértices de `collide`) */
   N: Float32Array;
+  /** faces (quadriláteros/triângulos) da pele */
+  faces: number[][];
   /** vértices da pele da cabeça/pescoço */
   head: number[];
   /** vértices que o cabelo não atravessa (cabeça, pescoço, roupa do tronco) */
@@ -27,18 +28,34 @@ export interface Head {
 }
 
 export interface HairMesh {
+  /** fitas: posição, (u, v) da textura e vértice do corpo que cada vértice segue */
   pos: Float32Array;
+  uv: Float32Array;
   index: Uint32Array;
   bind: Uint16Array;
+  /** touca: triângulos da pele (índices do corpo) e vértices de fora dela (linha do cabelo: cor da pele) */
+  cap: Uint16Array;
+  edge: Uint16Array;
+  /** centro da cabeça (o navegador calcula as normais "do volume" a partir dele) */
+  center: V3;
 }
+
+/** variações de mecha lado a lado na textura (cada fita usa uma) */
+export const VARIANTS = 4;
 
 const add = (a: V3, b: V3, s = 1): V3 => [a[0] + b[0] * s, a[1] + b[1] * s, a[2] + b[2] * s];
 const sub = (a: V3, b: V3): V3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const dot = (a: V3, b: V3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const cross = (a: V3, b: V3): V3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 const len = (a: V3) => Math.hypot(a[0], a[1], a[2]);
 const norm = (a: V3): V3 => {
   const l = len(a) || 1;
   return [a[0] / l, a[1] / l, a[2] / l];
+};
+const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
+const smooth01 = (v: number) => {
+  const t = clamp01(v);
+  return t * t * (3 - 2 * t);
 };
 
 /** grade espacial simples (pontos) */
@@ -87,54 +104,46 @@ export interface Style {
   maxLen: number;
   /** a mecha para quando passa desta altura (relativa aos olhos) */
   endY: number;
-  /** raio da mecha na raiz e na ponta */
-  r0: number;
-  r1: number;
+  /** largura da fita na raiz (m) */
+  width: number;
   /** quanto a mecha fica colada à cabeça (0 = cai solta) */
   hug: number;
-  /** distância das mechas até a pele */
-  lift: number;
+  /** distância das fitas até a pele (mínima e máxima: as fitas ficam em camadas) */
+  lift: [number, number];
   /** franja: as mechas da frente caem para o lado do rosto */
   fringe: boolean;
   /** risca (x relativo ao centro) */
   part: number;
-  /** quanto as mechas se fundem (união suave, m): pouco = mechas marcadas */
-  blend: number;
 }
 
 export function styleFor(female: boolean, size: number): Style {
-  const base = { part: 0.022, fringe: true, blend: 0.005 };
+  const base = { part: 0.022, fringe: true };
   if (size === 0)
     return female
-      ? { ...base, maxLen: 0.1, endY: -0.04, r0: 0.0085, r1: 0.0062, hug: 0.85, lift: 0.005, blend: 0.0035 }
-      : { ...base, maxLen: 0.06, endY: 0.0, r0: 0.0075, r1: 0.006, hug: 1, lift: 0.004, fringe: false, blend: 0.003 };
-  if (size === 1) return { ...base, maxLen: 0.25, endY: -0.09, r0: 0.0105, r1: 0.0075, hug: 0.6, lift: 0.006 };
-  if (size === 2) return { ...base, maxLen: 0.42, endY: -0.21, r0: 0.012, r1: 0.0095, hug: 0.5, lift: 0.007, blend: 0.006 };
-  return { ...base, maxLen: 0.75, endY: -0.48, r0: 0.014, r1: 0.011, hug: 0.45, lift: 0.008, blend: 0.009 };
-}
-
-interface Lock {
-  pts: V3[];
-  r: number[];
+      ? { ...base, maxLen: 0.1, endY: -0.04, width: 0.022, hug: 0.85, lift: [0.002, 0.006] }
+      : { ...base, maxLen: 0.07, endY: -0.075, width: 0.02, hug: 1, lift: [0.0015, 0.004], fringe: false };
+  if (size === 1) return { ...base, maxLen: 0.25, endY: -0.09, width: 0.026, hug: 0.6, lift: [0.002, 0.009] };
+  if (size === 2) return { ...base, maxLen: 0.42, endY: -0.21, width: 0.03, hug: 0.5, lift: [0.002, 0.011] };
+  return { ...base, maxLen: 0.75, endY: -0.48, width: 0.034, hug: 0.45, lift: [0.002, 0.013] };
 }
 
 /** Couro cabeludo: acima da linha do cabelo, que sobe na testa, desce nas costeletas e mais ainda na nuca. */
 function scalp(h: Head, zc: number): number[] {
   const out: number[] = [];
+  const line = [
+    [0, 0.052],
+    [0.18, 0.046],
+    [0.3, 0.024],
+    [0.4, -0.008],
+    [0.55, 0.005],
+    [0.75, -0.04],
+    [1, -0.06],
+  ];
   for (const v of h.head) {
     if (h.ears.has(v)) continue;
     const x = h.P[v * 3], y = h.P[v * 3 + 1] - h.eye[1], z = h.P[v * 3 + 2] - zc;
     const th = Math.abs(Math.atan2(x, z)) / Math.PI; // 0 frente, 1 nuca
     // altura da linha do cabelo (relativa aos olhos) conforme o ângulo em volta da cabeça
-    const line = [
-      [0, 0.052],
-      [0.18, 0.046],
-      [0.3, 0.024],
-      [0.4, -0.008],
-      [0.55, 0.005],
-      [0.75, -0.04],
-      [1, -0.06],
-    ];
     let hl = line[line.length - 1][1];
     for (let i = 0; i < line.length - 1; i++)
       if (th >= line[i][0] && th <= line[i + 1][0]) {
@@ -147,23 +156,82 @@ function scalp(h: Head, zc: number): number[] {
   return out;
 }
 
-/** escolhe raízes espalhadas (distância mínima entre elas) */
-function roots(h: Head, cand: number[], gap: number, seed: number): number[] {
+interface Root {
+  p: V3;
+  n: V3;
+}
+
+/** Raízes espalhadas sobre as faces do couro cabeludo (sorteadas por área, com distância mínima entre elas). */
+function roots(h: Head, sc: number[], gap: number, seed: number): Root[] {
   let s = seed;
   const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647);
-  const order = cand.map((v) => [v, rnd()] as [number, number]).sort((a, b) => a[1] - b[1]);
-  const picked: V3[] = [];
-  const out: number[] = [];
-  for (const [v] of order) {
-    const p: V3 = [h.P[v * 3], h.P[v * 3 + 1], h.P[v * 3 + 2]];
-    if (picked.some((q) => (q[0] - p[0]) ** 2 + (q[1] - p[1]) ** 2 + (q[2] - p[2]) ** 2 < gap * gap)) continue;
-    picked.push(p);
-    out.push(v);
+  const inside = new Set(sc);
+  const P = (i: number): V3 => [h.P[i * 3], h.P[i * 3 + 1], h.P[i * 3 + 2]];
+  const N = (i: number): V3 => [h.N[i * 3], h.N[i * 3 + 1], h.N[i * 3 + 2]];
+  const tris: number[][] = [];
+  for (const f of h.faces) {
+    const ring = f.length === 4 && f[3] !== f[2] ? f : f.slice(0, 3);
+    if (!ring.every((v) => inside.has(v))) continue;
+    tris.push([ring[0], ring[1], ring[2]]);
+    if (ring.length === 4) tris.push([ring[0], ring[2], ring[3]]);
+  }
+  const acc: number[] = [];
+  let area = 0;
+  for (const [a, b, c] of tris) {
+    area += len(cross(sub(P(b), P(a)), sub(P(c), P(a)))) / 2;
+    acc.push(area);
+  }
+  const cell = gap;
+  const grid = new Map<string, V3[]>();
+  const key = (p: V3, dx = 0, dy = 0, dz = 0) => `${Math.floor(p[0] / cell) + dx},${Math.floor(p[1] / cell) + dy},${Math.floor(p[2] / cell) + dz}`;
+  const out: Root[] = [];
+  const tries = Math.min(40000, Math.ceil((area / (gap * gap)) * 6));
+  for (let k = 0; k < tries; k++) {
+    const r = rnd() * area;
+    let lo = 0, hi = acc.length - 1;
+    while (lo < hi) {
+      const m = (lo + hi) >> 1;
+      if (acc[m] < r) lo = m + 1;
+      else hi = m;
+    }
+    const [a, b, c] = tris[lo];
+    let u = rnd(), w = rnd();
+    if (u + w > 1) {
+      u = 1 - u;
+      w = 1 - w;
+    }
+    const p = add(add(P(a), sub(P(b), P(a)), u), sub(P(c), P(a)), w);
+    let near = false;
+    for (let dx = -1; dx <= 1 && !near; dx++)
+      for (let dy = -1; dy <= 1 && !near; dy++)
+        for (let dz = -1; dz <= 1 && !near; dz++)
+          for (const q of grid.get(key(p, dx, dy, dz)) ?? [])
+            if (len(sub(p, q)) < gap) {
+              near = true;
+              break;
+            }
+    if (near) continue;
+    const kk = key(p);
+    grid.set(kk, [...(grid.get(kk) ?? []), p]);
+    out.push({ p, n: norm(add(add(add([0, 0, 0], N(a), 1 - u - w), N(b), u), N(c), w)) });
   }
   return out;
 }
 
-function grow(h: Head, st: Style, seed: number): { locks: Lock[]; cap: [V3, number][] } {
+interface Lock {
+  pts: V3[];
+  /** normal "para fora" em cada ponto (da pele/roupa mais próxima) */
+  nrm: V3[];
+}
+
+interface Grown {
+  locks: Lock[];
+  scalp: number[];
+  /** centro da cabeça (para as normais das fitas) */
+  center: V3;
+}
+
+function grow(h: Head, st: Style, gap: number, seed: number): Grown {
   const P = (i: number): V3 => [h.P[i * 3], h.P[i * 3 + 1], h.P[i * 3 + 2]];
   const Nn = (i: number): V3 => [h.N[i * 3], h.N[i * 3 + 1], h.N[i * 3 + 2]];
   const grid = new Grid(P, h.collide, 0.02);
@@ -179,40 +247,50 @@ function grow(h: Head, st: Style, seed: number): { locks: Lock[]; cap: [V3, numb
   const mid = h.head.filter((v) => Math.abs(h.P[v * 3]) < 0.02 && Math.abs(h.P[v * 3 + 1] - h.eye[1] - 0.035) < 0.01);
   const zc = (Math.max(...mid.map((v) => h.P[v * 3 + 2])) + Math.min(...mid.map((v) => h.P[v * 3 + 2]))) / 2;
   const zFace = Math.max(...mid.map((v) => h.P[v * 3 + 2]));
-  /** o rosto fica livre: um elipsoide na frente dele empurra as mechas para fora */
+  /** redemoinho: atrás do alto da cabeça; o cabelo de trás nasce virado para longe dele */
+  const crown: V3 = [st.part * 0.5, h.top[1], zc - 0.05];
+  /** o rosto (das sobrancelhas para baixo) fica livre: um elipsoide na frente dele empurra as mechas para fora */
   const face = (p: V3): V3 => {
     const c: V3 = [0, h.eye[1] - 0.035, zFace - 0.035];
-    const r: V3 = [0.062, 0.1, 0.075];
+    const r: V3 = [0.062, 0.078, 0.075];
     const q: V3 = [(p[0] - c[0]) / r[0], (p[1] - c[1]) / r[1], (p[2] - c[2]) / r[2]];
     const l = len(q);
     if (l >= 1 || p[2] < c[2]) return p;
     return [c[0] + (q[0] / l) * r[0], c[1] + (q[1] / l) * r[1], c[2] + (q[2] / l) * r[2]];
   };
   const sc = scalp(h, zc);
-  // touca: esferas sobre todo o couro cabeludo, para não aparecer pele entre as mechas
-  const cap: [V3, number][] = sc.map((v) => [add(P(v), Nn(v), st.lift * 0.6), st.r0 * 0.75]);
   const locks: Lock[] = [];
-  const rs = roots(h, sc, st.r0 * 0.9, seed);
+  const rs = roots(h, sc, gap, seed);
   let s = seed * 7 + 1;
   const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647);
   const step = 0.005;
-  const minD = st.lift + st.r0 * 0.4;
-  for (const v of rs) {
-    const n = Nn(v);
-    const p0 = add(P(v), n, st.lift);
+  for (const { p: root, n } of rs) {
+    const lift = st.lift[0] + (st.lift[1] - st.lift[0]) * rnd();
+    // a fita nasce rente à pele e vai se afastando até a sua camada (sem borda solta na raiz)
+    let minD = 0.0012;
+    const p0 = add(root, n, minD);
     const x = p0[0], yr = p0[1] - h.eye[1], zr = p0[2] - zc;
-    // penteado: para longe da risca e para trás; a franja cai para o lado; a nuca desce
-    const side = Math.sign(x - st.part) || 1;
-    let want: V3 = [side * 0.75, -0.25, -0.65];
-    if (zr > 0.04 && yr > 0.03) want = st.fringe ? [side * 1, -0.7, 0.2] : [side * 0.45, 0.05, -1];
-    if (yr < 0.015) want = [Math.sign(x) * 0.1, -1, -0.25];
+    // penteado: atrás e nos lados, para longe do redemoinho e para baixo (sem risca: nada de vinco na nuca);
+    // na frente, para longe da risca (franja caindo de lado) ou para trás (sem franja)
+    const away = norm(sub(p0, crown));
+    let want: V3 = add(away, [0, -0.7, 0]);
+    // (sem franja, tudo que fica na frente do redemoinho vai para trás: nada de vetores opostos se misturando)
+    const front = st.fringe ? smooth01((zr + 0.005) / 0.035) * smooth01((yr - 0.02) / 0.02) : smooth01((p0[2] - crown[2]) / 0.03) * smooth01((yr + 0.01) / 0.03);
+    if (front > 0) {
+      const side = Math.sign(x - st.part) || 1;
+      const style: V3 = st.fringe ? [side * 1, -0.6, 0.25] : [side * 0.35, 0.05, -1];
+      want = add(norm(want), sub(norm(style), norm(want)), front);
+    }
+    if (yr < 0.015) want = add(want, [x * 2, -1, -0.15], smooth01((0.015 - yr) / 0.02));
     let d = tangent(want, n);
     const L = st.maxLen * (0.85 + rnd() * 0.15);
     const endY = h.eye[1] + st.endY + (rnd() - 0.5) * 0.015;
     const pts: V3[] = [p0];
+    const nrm: V3[] = [n];
     let p = p0;
     let total = 0;
     while (total < L && p[1] > endY) {
+      minD = 0.0012 + (lift - 0.0012) * smooth01(total / 0.04);
       const [dist, sn] = surf(p);
       const onHead = p[1] > h.eye[1] - 0.02 && dist < minD + 0.02;
       // gravidade: fraca enquanto a mecha está penteada sobre a cabeça, forte quando cai solta
@@ -232,170 +310,122 @@ function grow(h: Head, st: Style, seed: number): { locks: Lock[]; cap: [V3, numb
       total += len(mv);
       p = np;
       pts.push(p);
+      nrm.push(nn);
     }
     if (pts.length < 3) continue;
-    const r = pts.map((_, i) => st.r0 + (st.r1 - st.r0) * Math.pow(i / (pts.length - 1), 1.5));
-    locks.push({ pts, r });
+    locks.push({ pts, nrm });
   }
-  return { locks, cap };
+  return { locks, scalp: sc, center: [0, h.eye[1] + 0.03, zc] };
 }
 
-// ------------------------------------------------------------------ malha
+// ------------------------------------------------------------------ fitas
 
-/** união suave (polinomial) */
-const smin = (a: number, b: number, k: number) => {
-  const hh = Math.max(k - Math.abs(a - b), 0) / k;
-  return Math.min(a, b) - hh * hh * k * 0.25;
-};
-
-function capsule(p: V3, a: V3, b: V3, ra: number, rb: number): number {
-  const ab = sub(b, a), ap = sub(p, a);
-  const t = Math.max(0, Math.min(1, dot(ap, ab) / (dot(ab, ab) || 1)));
-  return len(sub(ap, [ab[0] * t, ab[1] * t, ab[2] * t])) - (ra + (rb - ra) * t);
-}
-
-function surfaceNets(locks: Lock[], cap: [V3, number][], h: number, K: number): { pos: Float32Array; index: Uint32Array } {
-  // segmentos e a grade de busca
-  const segs: [V3, V3, number, number][] = cap.map(([p, r]) => [p, p, r, r]);
-  for (const l of locks) for (let i = 0; i < l.pts.length - 1; i++) segs.push([l.pts[i], l.pts[i + 1], l.r[i], l.r[i + 1]]);
-  const lo: V3 = [Infinity, Infinity, Infinity], hi: V3 = [-Infinity, -Infinity, -Infinity];
-  for (const [a, b, r] of segs)
-    for (const q of [a, b])
-      for (let k = 0; k < 3; k++) {
-        lo[k] = Math.min(lo[k], q[k] - r - 0.01);
-        hi[k] = Math.max(hi[k], q[k] + r + 0.01);
+/** pontos que importam da mecha: curvas mantêm pontos, retas viram segmentos longos */
+function simplify(pts: V3[], tol: number, maxSeg: number): number[] {
+  const keep = new Set([0, pts.length - 1]);
+  const rec = (a: number, b: number) => {
+    let worst = -1, wd = tol;
+    const ab = sub(pts[b], pts[a]);
+    const L2 = dot(ab, ab) || 1;
+    for (let i = a + 1; i < b; i++) {
+      const ap = sub(pts[i], pts[a]);
+      const t = clamp01(dot(ap, ab) / L2);
+      const d = len(sub(ap, [ab[0] * t, ab[1] * t, ab[2] * t]));
+      if (d > wd) {
+        wd = d;
+        worst = i;
       }
-  const nx = Math.ceil((hi[0] - lo[0]) / h) + 1, ny = Math.ceil((hi[1] - lo[1]) / h) + 1, nz = Math.ceil((hi[2] - lo[2]) / h) + 1;
-  const C = 0.024;
-  const bucket = new Map<number, number[]>();
-  const bk = (i: number, j: number, k: number) => (i * 4096 + j) * 4096 + k;
-  segs.forEach(([a, b, ra, rb], s) => {
-    const r = Math.max(ra, rb) + 0.008;
-    const i0 = Math.floor((Math.min(a[0], b[0]) - r - lo[0]) / C), i1 = Math.floor((Math.max(a[0], b[0]) + r - lo[0]) / C);
-    const j0 = Math.floor((Math.min(a[1], b[1]) - r - lo[1]) / C), j1 = Math.floor((Math.max(a[1], b[1]) + r - lo[1]) / C);
-    const k0 = Math.floor((Math.min(a[2], b[2]) - r - lo[2]) / C), k1 = Math.floor((Math.max(a[2], b[2]) + r - lo[2]) / C);
-    for (let i = i0; i <= i1; i++)
-      for (let j = j0; j <= j1; j++)
-        for (let k = k0; k <= k1; k++) {
-          const key = bk(i, j, k);
-          const c = bucket.get(key);
-          if (c) c.push(s);
-          else bucket.set(key, [s]);
-        }
-  });
-  const f = new Float32Array(nx * ny * nz).fill(1);
-  for (let i = 0; i < nx; i++)
-    for (let j = 0; j < ny; j++)
-      for (let k = 0; k < nz; k++) {
-        const p: V3 = [lo[0] + i * h, lo[1] + j * h, lo[2] + k * h];
-        const list = bucket.get(bk(Math.floor((p[0] - lo[0]) / C), Math.floor((p[1] - lo[1]) / C), Math.floor((p[2] - lo[2]) / C)));
-        if (!list) continue;
-        let d = 1;
-        for (const s of list) {
-          const [a, b, ra, rb] = segs[s];
-          d = smin(d, capsule(p, a, b, ra, rb), K);
-        }
-        f[(i * ny + j) * nz + k] = d;
-      }
-  const at = (i: number, j: number, k: number) => f[(i * ny + j) * nz + k];
-  // um vértice por célula que cruza a superfície (média dos cruzamentos nas arestas)
-  const vid = new Int32Array((nx - 1) * (ny - 1) * (nz - 1)).fill(-1);
-  const pos: number[] = [];
-  const E = [
-    [0, 0, 0, 1, 0, 0],
-    [0, 1, 0, 1, 1, 0],
-    [0, 0, 1, 1, 0, 1],
-    [0, 1, 1, 1, 1, 1],
-    [0, 0, 0, 0, 1, 0],
-    [1, 0, 0, 1, 1, 0],
-    [0, 0, 1, 0, 1, 1],
-    [1, 0, 1, 1, 1, 1],
-    [0, 0, 0, 0, 0, 1],
-    [1, 0, 0, 1, 0, 1],
-    [0, 1, 0, 0, 1, 1],
-    [1, 1, 0, 1, 1, 1],
-  ];
-  const cid = (i: number, j: number, k: number) => (i * (ny - 1) + j) * (nz - 1) + k;
-  for (let i = 0; i < nx - 1; i++)
-    for (let j = 0; j < ny - 1; j++)
-      for (let k = 0; k < nz - 1; k++) {
-        let sx = 0, sy = 0, sz = 0, n = 0;
-        for (const [a, b, c, d, e, g] of E) {
-          const va = at(i + a, j + b, k + c), vb = at(i + d, j + e, k + g);
-          if (va < 0 === vb < 0) continue;
-          const t = va / (va - vb);
-          sx += a + (d - a) * t;
-          sy += b + (e - b) * t;
-          sz += c + (g - c) * t;
-          n++;
-        }
-        if (!n) continue;
-        vid[cid(i, j, k)] = pos.length / 3;
-        pos.push(lo[0] + (i + sx / n) * h, lo[1] + (j + sy / n) * h, lo[2] + (k + sz / n) * h);
-      }
-  // um quadrilátero por aresta da grade que cruza a superfície
-  const idx: number[] = [];
-  const quad = (a: number, b: number, c: number, d: number, flip: boolean) => {
-    if (a < 0 || b < 0 || c < 0 || d < 0) return;
-    if (flip) idx.push(a, c, b, a, d, c);
-    else idx.push(a, b, c, a, c, d);
+    }
+    if (worst < 0 && len(ab) > maxSeg && b - a > 1) worst = (a + b) >> 1;
+    if (worst < 0) return;
+    keep.add(worst);
+    rec(a, worst);
+    rec(worst, b);
   };
-  for (let i = 1; i < nx - 1; i++)
-    for (let j = 1; j < ny - 1; j++)
-      for (let k = 1; k < nz - 1; k++) {
-        const v = at(i, j, k);
-        if (i < nx - 1 && v < 0 !== at(i + 1, j, k) < 0)
-          quad(vid[cid(i, j - 1, k - 1)], vid[cid(i, j, k - 1)], vid[cid(i, j, k)], vid[cid(i, j - 1, k)], v < 0);
-        if (j < ny - 1 && v < 0 !== at(i, j + 1, k) < 0)
-          quad(vid[cid(i - 1, j, k - 1)], vid[cid(i - 1, j, k)], vid[cid(i, j, k)], vid[cid(i, j, k - 1)], v < 0);
-        if (k < nz - 1 && v < 0 !== at(i, j, k + 1) < 0)
-          quad(vid[cid(i - 1, j - 1, k)], vid[cid(i, j - 1, k)], vid[cid(i, j, k)], vid[cid(i - 1, j, k)], v < 0);
-      }
-  return { pos: Float32Array.from(pos), index: Uint32Array.from(idx) };
+  rec(0, pts.length - 1);
+  return [...keep].sort((a, b) => a - b);
 }
 
-/** suaviza (Taubin: encolhe e desencolhe) para tirar os degraus da grade */
-function smooth(pos: Float32Array, index: Uint32Array, iters: number) {
-  const n = pos.length / 3;
-  const nb: Set<number>[] = Array.from({ length: n }, () => new Set());
-  for (let t = 0; t < index.length; t += 3)
-    for (let e = 0; e < 3; e++) {
-      const a = index[t + e], b = index[t + ((e + 1) % 3)];
-      nb[a].add(b);
-      nb[b].add(a);
-    }
-  const tmp = new Float32Array(pos.length);
-  for (let it = 0; it < iters * 2; it++) {
-    const lam = it % 2 ? -0.53 : 0.5;
-    for (let v = 0; v < n; v++) {
-      const s = nb[v];
-      if (!s.size) {
-        tmp.set(pos.subarray(v * 3, v * 3 + 3), v * 3);
-        continue;
+interface Cards {
+  pos: number[];
+  uv: number[];
+  index: number[];
+}
+
+/** Cada mecha vira uma fita deitada sobre a cabeça (a frente da fita, no sentido anti-horário, virada para fora). */
+function cards(locks: Lock[], st: Style, seed: number): Cards {
+  let s = seed * 13 + 5;
+  const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+  const out: Cards = { pos: [], uv: [], index: [] };
+  const maxSeg = st.maxLen > 0.3 ? 0.05 : 0.025;
+  for (const l of locks) {
+    const ids = simplify(l.pts, 0.0015, maxSeg);
+    const pts = ids.map((i) => l.pts[i]);
+    // normal suavizada ao longo da mecha
+    const nr = ids.map((i) => {
+      let m: V3 = [0, 0, 0];
+      for (let k = Math.max(0, i - 3); k <= Math.min(l.nrm.length - 1, i + 3); k++) m = add(m, l.nrm[k]);
+      return norm(m);
+    });
+    const arc = [0];
+    for (let i = 1; i < pts.length; i++) arc.push(arc[i - 1] + len(sub(pts[i], pts[i - 1])));
+    const total = arc[arc.length - 1];
+    const w0 = st.width * (0.85 + rnd() * 0.3);
+    const u0 = Math.floor(rnd() * VARIANTS) / VARIANTS;
+    const flip = rnd() < 0.5;
+    const base = out.pos.length / 3;
+    for (let i = 0; i < pts.length; i++) {
+      const t = norm(sub(pts[Math.min(pts.length - 1, i + 1)], pts[Math.max(0, i - 1)]));
+      const n = norm(sub(nr[i], [t[0] * dot(nr[i], t), t[1] * dot(nr[i], t), t[2] * dot(nr[i], t)]));
+      const b = norm(cross(t, n));
+      const f = arc[i] / (total || 1);
+      // afina um pouco na ponta
+      const w = w0 * (1 - 0.3 * f * f);
+      for (const side of [-1, 1]) {
+        const p = add(pts[i], b, (side * w) / 2);
+        out.pos.push(...p);
+        const u = (side < 0) !== flip ? 0.004 : 1 / VARIANTS - 0.004;
+        out.uv.push(u0 + u, f);
       }
-      for (let k = 0; k < 3; k++) {
-        let m = 0;
-        for (const u of s) m += pos[u * 3 + k];
-        m /= s.size;
-        tmp[v * 3 + k] = pos[v * 3 + k] + lam * (m - pos[v * 3 + k]);
+      if (i > 0) {
+        const a = base + (i - 1) * 2;
+        out.index.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
       }
     }
-    pos.set(tmp);
   }
+  return out;
 }
 
-export async function makeHair(h: Head, size: number, targetTris: number, seed = 5): Promise<HairMesh> {
+/** touca: faces do couro cabeludo e vértices da linha do cabelo */
+function capFaces(h: Head, sc: number[]): { cap: number[]; edge: number[] } {
+  const inside = new Set(sc);
+  const cap: number[] = [];
+  const edge = new Set<number>();
+  for (const f of h.faces) {
+    const ring = f.length === 4 && f[3] !== f[2] ? f : f.slice(0, 3);
+    if (!ring.some((v) => inside.has(v)) || ring.some((v) => h.ears.has(v))) continue;
+    // as faces da borda entram também: os vértices de fora ficam com a cor da pele (linha do cabelo suave)
+    cap.push(ring[0], ring[1], ring[2]);
+    if (ring.length === 4) cap.push(ring[0], ring[2], ring[3]);
+    for (const v of ring) if (!inside.has(v)) edge.add(v);
+  }
+  return { cap, edge: [...edge] };
+}
+
+export function makeHair(h: Head, size: number, targetTris: number, seed = 5): HairMesh {
   const st = styleFor(h.female, size);
-  const { locks, cap } = grow(h, st, seed + size * 31 + (h.female ? 7 : 0));
-  const raw = surfaceNets(locks, cap, 0.003, st.blend);
-  smooth(raw.pos, raw.index, 7);
-  await MeshoptSimplifier.ready;
-  const [simp] = MeshoptSimplifier.simplify(raw.index, raw.pos, 3, targetTris * 3, 0.05);
-  // só os vértices usados
-  const map = new Map<number, number>();
-  const index = Uint32Array.from(simp, (v) => (map.has(v) ? map.get(v)! : (map.set(v, map.size), map.size - 1)));
-  const pos = new Float32Array(map.size * 3);
-  for (const [o, nv] of map) pos.set(raw.pos.subarray(o * 3, o * 3 + 3), nv * 3);
+  const sd = seed + size * 31 + (h.female ? 7 : 0);
+  // raízes cada vez mais espaçadas até caber no orçamento de triângulos (a touca conta)
+  let gap = st.width * 0.16;
+  let grown: Grown, cs: Cards, capped: { cap: number[]; edge: number[] };
+  for (;;) {
+    grown = grow(h, st, gap, sd);
+    cs = cards(grown.locks, st, sd);
+    capped = capFaces(h, grown.scalp);
+    if ((cs.index.length + capped.cap.length) / 3 <= targetTris) break;
+    gap *= 1.05;
+  }
+  const pos = Float32Array.from(cs.pos);
   // cada vértice preso ao vértice da cabeça/tronco mais próximo (nunca à orelha)
   const P = (i: number): V3 => [h.P[i * 3], h.P[i * 3 + 1], h.P[i * 3 + 2]];
   const grid = new Grid(
@@ -403,11 +433,20 @@ export async function makeHair(h: Head, size: number, targetTris: number, seed =
     h.collide.filter((v) => !h.ears.has(v)),
     0.03,
   );
-  const bind = new Uint16Array(map.size);
-  for (let i = 0; i < map.size; i++) {
+  const nv = pos.length / 3;
+  const bind = new Uint16Array(nv);
+  for (let i = 0; i < nv; i++) {
     let b = grid.nearest([pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]], 1);
     if (b < 0) b = grid.nearest([pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]], 4);
     bind[i] = Math.max(0, b);
   }
-  return { pos, index, bind };
+  return {
+    pos,
+    uv: Float32Array.from(cs.uv),
+    index: Uint32Array.from(cs.index),
+    bind,
+    cap: Uint16Array.from(capped.cap),
+    edge: Uint16Array.from(capped.edge),
+    center: grown.center,
+  };
 }
