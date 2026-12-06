@@ -31,6 +31,7 @@ export const GET = handle(async () => {
     players: r.players.length + r.bots,
     online: r.players.filter((p) => now - p.lastSeenAt.getTime() < ONLINE_WINDOW_MS).length,
     maxPlayers: r.maxPlayers,
+    botSkill: r.botSkill,
     isMember: r.players.some((p) => p.userId === user.id),
     updatedAt: r.updatedAt.toISOString(),
   });
