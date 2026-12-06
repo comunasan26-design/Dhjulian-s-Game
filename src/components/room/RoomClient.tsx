@@ -1,15 +1,57 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
+import { PIN_KEY, type PinHandoff } from "../tavern/Dialogs";
+import type { RoomInfo } from "./types";
 import { Board } from "../game/Board";
 import { Button } from "../ui/Button";
 import { useRoom } from "./useRoom";
 import { WaitingRoom } from "./WaitingRoom";
 import { RankedResult } from "../ranked/RankedResult";
 
+/** o cartaz acabou de ser pregado nesta mesa (até alguns segundos atrás) */
+function readPin(code: string): PinHandoff | null {
+  try {
+    const raw = sessionStorage.getItem(PIN_KEY);
+    const pin = raw ? (JSON.parse(raw) as PinHandoff) : null;
+    return pin && pin.code === code && Date.now() - pin.at < 15000 ? pin : null;
+  } catch {
+    return null;
+  }
+}
+const noSub = () => () => {};
+
 export function RoomClient({ code, meId }: { code: string; meId: string }) {
   const { payload, needsJoin, fatal, toast, setToast, conn, busy, act, roomCall } = useRoom(code);
+  // vindo do cartaz recém-pregado: a sala de espera aparece no mesmo lugar, já com o que se sabe da mesa
+  const pinRaw = useSyncExternalStore(
+    noSub,
+    () => {
+      const p = readPin(code);
+      return p ? JSON.stringify(p) : "";
+    },
+    () => "",
+  );
+  const pin = pinRaw ? (JSON.parse(pinRaw) as PinHandoff) : null;
+  // uma vez chegado pelo cartaz, continua assim (a cortina não deve aparecer depois)
+  const [latched, setLatched] = useState(false);
+  if (pin && !latched) setLatched(true);
+  const arrived = latched || !!pin;
+  const draft: RoomInfo | null = pin
+    ? {
+        code,
+        name: pin.name,
+        status: "LOBBY",
+        hostId: meId,
+        maxPlayers: pin.seats,
+        bots: 0,
+        botSkill: pin.skill,
+        ranked: false,
+        version: 0,
+        players: [{ id: meId, username: pin.host, seat: 0, online: true }],
+      }
+    : null;
 
   useEffect(() => {
     if (!toast) return;
@@ -40,9 +82,9 @@ export function RoomClient({ code, meId }: { code: string; meId: string }) {
       </main>
     );
   } else if (!payload) {
-    content = <main className="flex flex-1 items-center justify-center text-muted">Carregando a sala…</main>;
+    content = <WaitingRoom room={draft} meId={meId} busy={busy} roomCall={roomCall} arrived={arrived} />;
   } else if (!payload.game) {
-    content = <WaitingRoom room={payload.room} meId={meId} busy={busy} roomCall={roomCall} />;
+    content = <WaitingRoom room={payload.room} meId={meId} busy={busy} roomCall={roomCall} arrived={arrived} />;
   } else {
     content = <Board view={payload.game} roomName={payload.room.name} code={payload.room.code} conn={conn} busy={busy} act={act} />;
   }

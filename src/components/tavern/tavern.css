@@ -1916,12 +1916,7 @@
   width: 400px;
   transform: rotate(-1deg);
 }
-.tv .tv-newposter.pinned {
-  animation: tv-pinned 0.6s cubic-bezier(0.5, 0, 0.7, 0.4) forwards;
-}
-@keyframes tv-pinned {
-  to { transform: translateY(-120px) scale(0.45) rotate(-3deg); opacity: 0; }
-}
+
 .tv .tv-newposter .tv-poster {
   padding: 22px 24px 18px;
 }
@@ -2924,4 +2919,189 @@
     flex-direction: column;
     align-items: flex-start;
   }
+}
+
+/* ===================================================================
+   Cartaz pregado → sala de espera (o mesmo cartaz continua na parede)
+   =================================================================== */
+/* o prego bate: o cartaz dá um tranco e assenta */
+.tv .tv-newposter.pinned {
+  animation: tv-nailed 0.45s cubic-bezier(0.2, 0.7, 0.3, 1);
+}
+@keyframes tv-nailed {
+  0% { transform: rotate(-1deg); }
+  25% { transform: translateY(5px) rotate(-1.6deg) scale(0.994); }
+  60% { transform: translateY(-1px) rotate(-0.8deg); }
+  100% { transform: rotate(-1deg); }
+}
+.tv .tv-newposter.pinned input.title,
+.tv .tv-roomposter .title {
+  border-bottom-color: transparent;
+  transition: border-color 0.3s;
+}
+.tv .tv-newposter.pinned .tv-step button {
+  opacity: 0;
+  transition: opacity 0.25s;
+}
+.tv .tv-newposter .emb {
+  animation: tv-inkin 0.45s ease backwards;
+}
+@keyframes tv-inkin {
+  from { opacity: 0; filter: blur(2px); }
+}
+.tv .tv-roomposter .title {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+  padding: 2px 0 4px;
+  border-bottom: 1.5px dashed transparent;
+  text-align: center;
+  font: 400 36px/1.05 var(--f-fell);
+  color: #1c0f07;
+  overflow-wrap: anywhere;
+}
+/* assinaturas de quem sentou */
+.tv .tv-signs {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px 14px;
+  margin: 14px 0 2px;
+  padding: 0;
+  list-style: none;
+}
+.tv .tv-signs li {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font: italic 400 22px/1.2 var(--f-fell);
+  color: #1c0f07;
+  animation: tv-sign 0.5s ease backwards;
+}
+@keyframes tv-sign {
+  from { clip-path: inset(0 100% 0 0); }
+  to { clip-path: inset(0 0 0 0); }
+}
+.tv .tv-signs li.host::before {
+  content: "♛";
+  font-style: normal;
+  font-size: 0.8em;
+  color: #7e140d;
+}
+.tv .tv-signs li.me {
+  text-decoration: underline;
+  text-decoration-color: rgba(126, 20, 13, 0.55);
+  text-underline-offset: 4px;
+}
+.tv .tv-signs li.away {
+  opacity: 0.45;
+}
+.tv .tv-signs li.bot {
+  color: #3b2412;
+}
+.tv .tv-signs li svg {
+  width: 14px;
+  height: 14px;
+  fill: #7e140d;
+}
+.tv .tv-signs .x {
+  margin-left: 2px;
+  font: 400 18px/1 var(--f-fell);
+  color: #7e140d;
+  opacity: 0.6;
+}
+.tv .tv-signs .x:hover {
+  opacity: 1;
+}
+.tv .tv-signs li.add button {
+  padding: 2px 10px 3px;
+  border: 1.5px dashed rgba(126, 20, 13, 0.55);
+  border-radius: 14px;
+  font: italic 400 19px/1.1 var(--f-fell);
+  color: #7e140d;
+}
+.tv .tv-signs li.add button:hover:not(:disabled) {
+  background: rgba(126, 20, 13, 0.08);
+}
+/* carimbo da mesa no cartaz (clique copia o convite) */
+.tv .tv-codestamp {
+  position: absolute;
+  right: 12px;
+  top: 58px;
+  z-index: 2;
+  padding: 3px 9px;
+  border: 2.5px solid #7e140d;
+  border-radius: 4px;
+  font: 800 15px/1.1 var(--f-cinzel);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #7e140d;
+  background: rgba(232, 214, 176, 0.55);
+  mix-blend-mode: multiply;
+  transform: rotate(-11deg);
+  filter: url(#tv-ink);
+}
+.tv button.tv-codestamp:hover {
+  background: rgba(232, 214, 176, 0.85);
+}
+.tv .tv-codestamp.in {
+  animation: tv-codestamp 0.4s cubic-bezier(0.3, 0, 0.3, 1.2) 0.08s backwards;
+}
+@keyframes tv-codestamp {
+  from { transform: rotate(-20deg) scale(2.1); opacity: 0; }
+  60% { opacity: 1; }
+}
+.tv .tv-start-btn:disabled {
+  filter: saturate(0.5) brightness(0.7);
+}
+.tv .tv-waitnote {
+  margin: 0;
+  font: italic 400 22px/1.2 var(--f-fell);
+  color: rgba(236, 224, 196, 0.85);
+  text-shadow: 0 2px 6px #000;
+  text-align: center;
+}
+.tv .tv-roombar {
+  position: absolute;
+  z-index: 60;
+  left: 0;
+  right: 0;
+  bottom: max(18px, env(safe-area-inset-bottom));
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: baseline;
+  gap: 4px 18px;
+  padding: 0 16px;
+  font: italic 400 clamp(15px, 2.2vw, 20px)/1.2 var(--f-fell);
+  color: rgba(236, 224, 196, 0.8);
+  text-shadow: 0 2px 6px #000;
+  animation: tv-fade 0.5s ease 0.3s backwards;
+}
+.tv .tv-roombar b {
+  font: 800 1em/1 var(--f-cinzel);
+  letter-spacing: 0.12em;
+  color: #f1d58a;
+}
+.tv .tv-roombar button {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  color: #f1d58a;
+}
+/* chegou do cartaz pregado: nada entra de novo, só o que é da sala aparece */
+.tv-wr.arrived .tv-modal,
+.tv-wr.arrived .tv-dlgbox,
+.tv-wr.arrived .tv-newposter,
+.tv-wr.arrived .tv-newposter .emb,
+.tv-wr.arrived .tv-back,
+.tv-wr.arrived .tv-signs li.me,
+.tv-wr.arrived .tv-codestamp {
+  animation: none;
+}
+.tv-wr.arrived .tv-start-btn {
+  animation: tv-fade 0.4s ease backwards;
+}
+.tv-wr .tv-modal {
+  z-index: 1;
 }

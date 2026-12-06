@@ -1,109 +1,215 @@
 "use client";
 
-import Link from "next/link";
+import "../tavern/tavern.css";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { Button } from "../ui/Button";
-import { SkillSelect, skillName } from "../SkillSelect";
+import { engine } from "@/lib/audio/sound";
+import { skillName } from "../SkillSelect";
+import { Icon, PosterEmblem, TavernDefs, Torn, WoodBrassDefs } from "../tavern/Art";
+import { hashSeed } from "../tavern/art";
+import { Dust } from "../tavern/Dust";
+import { tavernFonts } from "../tavern/fonts";
+import { useViewport } from "../tavern/hooks";
 import type { RoomInfo } from "./types";
 
+/**
+ * Sala de espera no estilo da taverna: o próprio cartaz "Procuram-se" pregado na parede.
+ * Quem sentou assina o cartaz (os bots também), os canhotos que sobram são os lugares livres e
+ * o anfitrião chama bots, ajusta a dificuldade e começa a partida.
+ * Vindo do cartaz recém-pregado (arrived), aparece exatamente onde ele estava, sem escurecer a tela.
+ */
 export function WaitingRoom({
   room,
   meId,
   busy,
   roomCall,
+  arrived = false,
 }: {
-  room: RoomInfo;
+  /** null enquanto a sala carrega */
+  room: RoomInfo | null;
   meId: string;
   busy: boolean;
   roomCall: (path: "join" | "leave" | "start" | "kick" | "bots", body?: unknown) => Promise<boolean>;
+  arrived?: boolean;
 }) {
   const router = useRouter();
+  const vp = useViewport();
   const [copied, setCopied] = useState(false);
+  const [leaving, setLeaving] = useState(false);
+
+  const root = (children: React.ReactNode) => (
+    <div className={`tv tv-wr ${arrived ? "arrived" : ""} ${tavernFonts}`} onPointerDown={() => engine.unlock()}>
+      <TavernDefs />
+      <WoodBrassDefs />
+      {children}
+      <div className="tv-lamp" aria-hidden />
+      <Dust count={vp && vp.w < 900 ? 26 : 50} />
+      <div className="tv-vignette" aria-hidden />
+      <div className={`tv-curtain ${leaving ? "close" : arrived ? "" : "open"}`} aria-hidden />
+    </div>
+  );
+  if (!vp || !room) return root(<div className="tv-modal wallbg" aria-busy="true" />);
+
   const isHost = room.hostId === meId;
-  const link = typeof window !== "undefined" ? `${window.location.origin}/sala/${room.code}` : "";
-  return (
-    <main className="mx-auto w-full max-w-2xl flex-1 px-4 py-8">
-      <Link href="/lobby" className="text-sm text-muted hover:text-ink">
-        ← Lobby
-      </Link>
-      <div className="mt-3 rounded-2xl border border-edge bg-panel p-6">
-        <p className="text-sm uppercase tracking-[0.25em] text-gold">Sala de espera</p>
-        <h1 className="mt-1 font-display text-3xl">{room.name}</h1>
-        <div className="mt-4 flex flex-wrap items-center gap-3">
-          <span className="rounded-lg border border-gold/60 bg-bg px-4 py-2 font-mono text-2xl tracking-[0.4em] text-gold-2">{room.code}</span>
-          <Button
-            size="sm"
-            onClick={async () => {
-              await navigator.clipboard?.writeText(link).catch(() => undefined);
-              setCopied(true);
-              setTimeout(() => setCopied(false), 1500);
-            }}
-          >
-            {copied ? "Link copiado!" : "Copiar link de convite"}
-          </Button>
-        </div>
-        <h2 className="mt-6 text-sm text-muted">
-          Jogadores ({room.players.length + room.bots}/{room.maxPlayers}) — recomendado de 3 a 9
-        </h2>
-        <ul className="mt-2 space-y-2">
-          {room.players.map((p) => (
-            <li key={p.id} className="flex items-center justify-between rounded-lg border border-edge bg-panel-2 px-3 py-2">
-              <span>
-                <span className={`mr-2 inline-block h-2 w-2 rounded-full ${p.online || p.id === meId ? "bg-emerald-400" : "bg-stone-600"}`} />
-                {p.username}
-                {p.id === room.hostId && <span className="ml-2 text-xs text-gold">👑 anfitrião</span>}
-                {p.id === meId && <span className="ml-2 text-xs text-muted">(você)</span>}
-              </span>
-              {isHost && p.id !== meId && (
-                <Button size="sm" variant="ghost" onClick={() => roomCall("kick", { userId: p.id })}>
-                  Remover
-                </Button>
-              )}
-            </li>
-          ))}
-          {Array.from({ length: room.bots }, (_, i) => (
-            <li key={`bot${i}`} className="flex items-center justify-between rounded-lg border border-dashed border-edge bg-panel-2/60 px-3 py-2">
-              <span>
-                <span className="mr-2 inline-block h-2 w-2 rounded-full bg-sky-400" />
-                Bot {i + 1} <span className="text-xs text-muted">(dificuldade {room.botSkill} · {skillName(room.botSkill)})</span>
-              </span>
-            </li>
-          ))}
-        </ul>
-        {isHost && (
-          <div className="mt-3 flex flex-wrap items-center gap-2">
-            <Button size="sm" disabled={busy || room.players.length + room.bots >= room.maxPlayers} onClick={() => roomCall("bots", { delta: 1 })}>
-              🤖 Adicionar bot
-            </Button>
-            <Button size="sm" variant="ghost" disabled={busy || room.bots === 0} onClick={() => roomCall("bots", { delta: -1 })}>
-              Remover bot
-            </Button>
-            <span className="text-xs text-muted">Bots jogam para vencer: sobem de nível, atrapalham humanos e o líder.</span>
-            <SkillSelect className="w-full" value={room.botSkill} disabled={busy} onChange={(v) => void roomCall("bots", { skill: v })} />
+  const host = room.players.find((p) => p.id === room.hostId)?.username ?? "";
+  const taken = room.players.length + room.bots;
+  const full = taken >= room.maxPlayers;
+  const link = `${window.location.origin}/sala/${room.code}`;
+  // mesmas medidas do cartaz de criar mesa, para continuar no mesmo lugar
+  const W = 480, H = 800;
+  const s = Math.min(vp.w / W, (vp.h - 70) / H, 1.25);
+
+  const leave = (fn: () => Promise<void> | void) => {
+    setLeaving(true);
+    setTimeout(() => void fn(), 420);
+  };
+  const copy = async () => {
+    await navigator.clipboard?.writeText(link).catch(() => undefined);
+    engine.sfx("paper");
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1600);
+  };
+
+  return root(
+    <>
+      <div className="tv-modal wallbg" role="main" aria-label={`Sala de espera da mesa ${room.code}`}>
+        <div className="tv-dlgbox" style={{ width: W, height: H, transform: `translate(${(vp.w - W * s) / 2}px, ${Math.max(0, (vp.h - 70 - H * s) / 2)}px) scale(${s})` }}>
+          <div className="tv-dlgcol">
+            <div className="tv-newposter tv-roomposter">
+              <i className="tv-paste" />
+              <Torn amp={3} seed={77} className="tv-bill tv-poster">
+                <div className="ink">
+                  <div className="kick">{room.botSkill >= 25 ? "Desafio" : "Procuram-se"}</div>
+                  <div className="rule" />
+                  <div className="emb">
+                    <PosterEmblem kind={hashSeed(room.code)} />
+                  </div>
+                </div>
+                <div className="title">{room.name}</div>
+                <div className="by">mesa de {host}</div>
+                <div className="row">
+                  <span>Lugares</span>
+                  <span className="val">
+                    {taken} de {room.maxPlayers}
+                  </span>
+                </div>
+                <div className="row">
+                  <span>Bots</span>
+                  <span className="val">
+                    nv. {room.botSkill} · {skillName(room.botSkill)}
+                  </span>
+                </div>
+                {isHost && (
+                  <input
+                    type="range"
+                    className="tv-range"
+                    min={1}
+                    max={30}
+                    step={1}
+                    value={room.botSkill}
+                    disabled={busy}
+                    onChange={(e) => void roomCall("bots", { skill: Number(e.target.value) })}
+                    aria-label="Dificuldade dos bots"
+                  />
+                )}
+                <ul className="tv-signs" aria-label="Quem já sentou">
+                  {room.players.map((p) => (
+                    <li key={p.id} className={`${p.id === room.hostId ? "host" : ""} ${p.id === meId ? "me" : ""} ${p.online || p.id === meId ? "" : "away"}`}>
+                      {p.username}
+                      {isHost && p.id !== meId && (
+                        <button type="button" className="x" onClick={() => void roomCall("kick", { userId: p.id })} aria-label={`Remover ${p.username}`} title="Remover da mesa">
+                          ×
+                        </button>
+                      )}
+                    </li>
+                  ))}
+                  {Array.from({ length: room.bots }, (_, i) => (
+                    <li key={`b${i}`} className="bot">
+                      <svg viewBox="0 0 32 32" aria-hidden>
+                        <use href="#tv-i-pawn" />
+                      </svg>
+                      bot {i + 1}
+                      {isHost && i === room.bots - 1 && (
+                        <button type="button" className="x" disabled={busy} onClick={() => void roomCall("bots", { delta: -1 })} aria-label="Remover um bot" title="Remover um bot">
+                          ×
+                        </button>
+                      )}
+                    </li>
+                  ))}
+                  {isHost && !full && (
+                    <li className="add">
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => {
+                          engine.sfx("boneDice");
+                          void roomCall("bots", { delta: 1 });
+                        }}
+                      >
+                        + bot
+                      </button>
+                    </li>
+                  )}
+                </ul>
+                <button type="button" className="tv-codestamp" onClick={() => void copy()} title="Copiar o link de convite">
+                  Mesa {room.code}
+                </button>
+              </Torn>
+              <div className="tv-tabs" aria-hidden>
+                {Array.from({ length: room.maxPlayers }, (_, i) => (
+                  <Torn key={i} amp={2} seed={80 + i} className={`tv-tab tv-bill ${i < taken ? "gone" : ""}`}>
+                    {i >= taken && (
+                      <>
+                        <Icon name="pawn" />
+                        <span>sentar</span>
+                      </>
+                    )}
+                  </Torn>
+                ))}
+              </div>
+              <i className="tv-nail" style={{ left: "50%", top: 6, marginLeft: -4 }} />
+            </div>
+            {isHost ? (
+              <button
+                type="button"
+                className="tv-btn-brass tv-brass tv-pin-btn tv-start-btn"
+                disabled={busy || taken < 2}
+                onClick={() => {
+                  engine.sfx("dice");
+                  void roomCall("start");
+                }}
+                title={taken < 2 ? "Chame alguém ou um bot primeiro" : undefined}
+              >
+                Começar partida
+              </button>
+            ) : (
+              <p className="tv-waitnote">aguardando o anfitrião começar a partida…</p>
+            )}
           </div>
-        )}
-        <div className="mt-6 flex flex-wrap gap-2">
-          {isHost ? (
-            <Button variant="primary" size="lg" disabled={busy || room.players.length + room.bots < 2} onClick={() => roomCall("start")}>
-              ▶ Começar partida
-            </Button>
-          ) : (
-            <p className="text-sm text-muted">Aguardando o anfitrião começar a partida…</p>
-          )}
-          <Button
-            variant="ghost"
-            onClick={async () => {
-              if (await roomCall("leave")) router.push("/lobby");
-            }}
-          >
-            Sair da sala
-          </Button>
         </div>
-        <p className="mt-4 text-xs text-muted">
-          Ao começar, cada jogador recebe raça e classe aleatórias, 4 cartas de Porta e 4 de Tesouro. Quem tirar o maior d6 começa.
-        </p>
       </div>
-    </main>
+      <button type="button" className="tv-back tv-btn-icon tv-brass" onClick={() => leave(() => router.push("/lobby"))} aria-label="Voltar à taverna" title="Voltar à taverna (você continua na mesa)">
+        <Icon name="back" />
+      </button>
+      <div className="tv-roombar">
+        <span>
+          chame os amigos pelo código <b>{room.code}</b>
+        </span>
+        <button type="button" onClick={() => void copy()}>
+          {copied ? "link copiado!" : "copiar convite"}
+        </button>
+        <button
+          type="button"
+          onClick={() =>
+            leave(async () => {
+              if (await roomCall("leave")) router.push("/lobby");
+              else setLeaving(false);
+            })
+          }
+        >
+          sair da mesa
+        </button>
+      </div>
+    </>,
   );
 }

@@ -98,6 +98,8 @@ export function TavernLobby({ username }: { username: string }) {
   );
   const openRoom = useCallback((code: string) => go(`/sala/${code}`), [go]);
   const enterRoom = useCallback((code: string) => go(`/sala/${code}`), [go]);
+  // o cartaz pregado vira a sala de espera no mesmo lugar: troca de página sem escurecer
+  const pinnedRoom = useCallback((code: string) => router.push(`/sala/${code}`), [router]);
   const logout = useCallback(async () => {
     await fetch("/api/auth/logout", { method: "POST" }).catch(() => null);
     router.replace("/");
@@ -148,7 +150,7 @@ export function TavernLobby({ username }: { username: string }) {
   const wall = { rooms: rooms.open, loaded: rooms.loaded, msg: wallMsg, onJoin: joinFromWall, onOpen: openRoom, onCreate: create, onRefresh: () => void rooms.reload() };
   const dialogs =
     dialog === "create" ? (
-      <CreateTableDialog username={username} vp={vp} closing={closing} onClose={close} onCreated={enterRoom} />
+      <CreateTableDialog username={username} vp={vp} closing={closing} onClose={close} onCreated={pinnedRoom} />
     ) : dialog === "letter" ? (
       <LetterDialog vp={vp} closing={closing} onClose={close} onJoin={join} onEnter={enterRoom} />
     ) : null;

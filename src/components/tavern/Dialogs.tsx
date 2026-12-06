@@ -16,6 +16,17 @@ function useEsc(onClose: () => void) {
   }, [onClose]);
 }
 
+/** combinado entre o cartaz pregado e a sala de espera (sessionStorage) */
+export const PIN_KEY = "dg_pinned_room";
+export interface PinHandoff {
+  code: string;
+  name: string;
+  host: string;
+  seats: number;
+  skill: number;
+  at: number;
+}
+
 const MIN_SEATS = 2;
 const MAX_SEATS = 9;
 
@@ -39,7 +50,8 @@ export function CreateTableDialog({
   const [seats, setSeats] = useState(6);
   const [skill, setSkill] = useState(20);
   const [busy, setBusy] = useState(false);
-  const [pinned, setPinned] = useState(false);
+  /** código da mesa depois de pregada */
+  const [pinned, setPinned] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   useEsc(onClose);
 
@@ -62,9 +74,15 @@ export function CreateTableDialog({
       return setErr(data.error ?? "Não foi possível criar a mesa.");
     }
     engine.sfx("stamp");
-    setPinned(true);
-    // o cartaz sobe para a parede e só então a tela escurece
-    setTimeout(() => onCreated(data.code), 420);
+    setPinned(data.code);
+    // a sala de espera continua deste mesmo cartaz: deixa o que ela precisa para o primeiro quadro
+    try {
+      sessionStorage.setItem(PIN_KEY, JSON.stringify({ code: data.code, name: name.trim() || `Mesa de ${username}`, host: username, seats, skill, at: Date.now() } satisfies PinHandoff));
+    } catch {
+      // sem sessionStorage a sala só demora um instante a mais para aparecer
+    }
+    // o prego bate, o carimbo da mesa marca o cartaz e a sala de espera assume no mesmo lugar
+    setTimeout(() => onCreated(data.code), 650);
   }
 
   return (
@@ -78,8 +96,8 @@ export function CreateTableDialog({
                 <div className="ink">
                   <div className="kick">{skill >= 25 ? "Desafio" : "Procuram-se"}</div>
                   <div className="rule" />
-                  <div className="emb">
-                    <PosterEmblem kind={hashSeed(name.trim() || username)} />
+                  <div className="emb" key={pinned ?? "draft"}>
+                    <PosterEmblem kind={hashSeed(pinned ?? (name.trim() || username))} />
                   </div>
                 </div>
                 <input
@@ -88,6 +106,7 @@ export function CreateTableDialog({
                   maxLength={40}
                   placeholder={`Mesa de ${username}`}
                   onChange={(e) => setName(e.target.value)}
+                  readOnly={!!pinned}
                   aria-label="Nome da mesa"
                   autoComplete="off"
                 />
@@ -111,7 +130,10 @@ export function CreateTableDialog({
                   </span>
                 </div>
                 <input type="range" className="tv-range" min={1} max={30} step={1} value={skill} onChange={(e) => setSkill(Number(e.target.value))} aria-label="Dificuldade dos bots" />
-                <div className="lug">1 de {seats} lugares</div>
+                <ul className="tv-signs" aria-label="Quem já sentou">
+                  <li className="me host">{username}</li>
+                </ul>
+                {pinned && <span className="tv-codestamp in">Mesa {pinned}</span>}
               </Torn>
               <div className="tv-tabs" aria-hidden>
                 {Array.from({ length: seats }, (_, i) => (
@@ -128,7 +150,7 @@ export function CreateTableDialog({
               <i className="tv-nail" style={{ left: "50%", top: 6, marginLeft: -4 }} />
             </div>
             <button type="submit" className="tv-btn-brass tv-brass tv-pin-btn" disabled={busy}>
-              {busy ? "Pregando…" : "Pregar na parede"}
+              {pinned ? "Pregado!" : busy ? "Pregando…" : "Pregar na parede"}
             </button>
           </form>
         </div>
@@ -137,7 +159,7 @@ export function CreateTableDialog({
         <Icon name="back" />
       </button>
       <div className={`tv-hint ${err ? "err" : ""} ${closing ? "closing" : ""}`} role={err ? "alert" : undefined}>
-        {err ?? "preencha o cartaz e pregue na parede"}
+        {err ?? (pinned ? "pregado! abrindo a mesa…" : "preencha o cartaz e pregue na parede")}
       </div>
     </>
   );

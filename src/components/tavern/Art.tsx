@@ -347,21 +347,126 @@ export function Die({ pips, className = "", style }: { pips: [number, number, nu
   );
 }
 
-/** Sinete de latão com cabo de madeira torneada. */
+/**
+ * Sinete de latão com cabo de nogueira torneada. Desenho de 150x360; a face do sinete (onde carimba)
+ * fica centrada em (75, 324). Cilindros com reflexo vertical, veios da madeira, sulcos do torno,
+ * sombras de contato entre as peças e o chanfro da base.
+ */
 export function Sinete({ className = "", style }: { className?: string; style?: CSSProperties }) {
+  const u = safeId(useId());
+  const g = (n: string) => `url(#${u}${n})`;
+  // perfil do cabo (bola, pescoço, pegada torneada) até a virola de latão
+  const handle =
+    "M75 7 C90 7 100 19 100 34 C100 48 92 57 84 60 C85 66 87 70 92 76 C104 90 110 108 108 128 C106 146 98 158 91 166 L59 166 C52 158 44 146 42 128 C40 108 46 90 58 76 C63 70 65 66 66 60 C58 57 50 48 50 34 C50 19 60 7 75 7 Z";
+  const skirt = "M61 222 C63 246 54 268 37 290 L113 290 C96 268 87 246 89 222 Z";
   return (
     <svg className={className} style={style} width="150" height="360" viewBox="0 0 150 360" aria-hidden>
-      <ellipse cx="75" cy="36" rx="24" ry="27" fill="url(#tv-wh)" />
-      <path d="M60 58 C62 70 52 84 46 104 C40 128 44 150 58 166 L92 166 C106 150 110 128 104 104 C98 84 88 70 90 58 Z" fill="url(#tv-wh)" />
-      <rect x="60" y="164" width="30" height="40" fill="url(#tv-wh)" />
-      <ellipse cx="75" cy="206" rx="20" ry="6" fill="#6b4a1a" />
-      <rect x="55" y="204" width="40" height="18" fill="url(#tv-br)" />
-      <ellipse cx="75" cy="222" rx="20" ry="6" fill="#4a3010" />
-      <path d="M62 222 L88 222 L110 292 L40 292 Z" fill="url(#tv-br)" />
-      <rect x="36" y="290" width="78" height="34" fill="url(#tv-br)" />
-      <ellipse cx="75" cy="290" rx="39" ry="11" fill="#c9a660" />
-      <ellipse cx="75" cy="324" rx="39" ry="11" fill="#2a1904" />
-      <path d="M70 70 C68 90 58 110 58 134" stroke="rgba(255,225,180,.25)" strokeWidth="4" fill="none" strokeLinecap="round" />
+      <defs>
+        <linearGradient id={`${u}w`} x1="0" x2="1">
+          <stop offset="0" stopColor="#100702" />
+          <stop offset=".14" stopColor="#3b1d0a" />
+          <stop offset=".3" stopColor="#875226" />
+          <stop offset=".37" stopColor="#b57b45" />
+          <stop offset=".46" stopColor="#6a3b17" />
+          <stop offset=".78" stopColor="#2a1407" />
+          <stop offset=".92" stopColor="#3a1e0b" />
+          <stop offset="1" stopColor="#0c0602" />
+        </linearGradient>
+        <radialGradient id={`${u}k`} cx=".36" cy=".3" r=".75">
+          <stop offset="0" stopColor="#c98d55" />
+          <stop offset=".25" stopColor="#8a5428" />
+          <stop offset=".65" stopColor="#3c1e0a" />
+          <stop offset="1" stopColor="#120802" />
+        </radialGradient>
+        <linearGradient id={`${u}b`} x1="0" x2="1">
+          <stop offset="0" stopColor="#1e1203" />
+          <stop offset=".1" stopColor="#5e3f10" />
+          <stop offset=".26" stopColor="#d6b366" />
+          <stop offset=".33" stopColor="#fff0bd" />
+          <stop offset=".4" stopColor="#d9b462" />
+          <stop offset=".58" stopColor="#8a6322" />
+          <stop offset=".8" stopColor="#4a3009" />
+          <stop offset=".9" stopColor="#6e4d18" />
+          <stop offset="1" stopColor="#1a0f02" />
+        </linearGradient>
+        <linearGradient id={`${u}bt`} x1="0" x2="1">
+          <stop offset="0" stopColor="#5a3d10" />
+          <stop offset=".35" stopColor="#f6e2a4" />
+          <stop offset=".7" stopColor="#b48a3c" />
+          <stop offset="1" stopColor="#4a3009" />
+        </linearGradient>
+        {/* sombra de contato no alto de cada peça (a de cima tampa a luz) */}
+        <linearGradient id={`${u}ao`} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#000" stopOpacity=".6" />
+          <stop offset="1" stopColor="#000" stopOpacity="0" />
+        </linearGradient>
+        {/* veios: ruído esticado na vertical, só dentro do cabo */}
+        <filter id={`${u}grain`} x="0" y="0" width="100%" height="100%">
+          <feTurbulence type="fractalNoise" baseFrequency="0.9 0.018" numOctaves={3} seed={5} />
+          <feColorMatrix values="0 0 0 0 0.08  0 0 0 0 0.03  0 0 0 0 0  0 0 0 -2.4 1.45" />
+          <feComposite in2="SourceGraphic" operator="in" />
+        </filter>
+        <filter id={`${u}soft`} x="-50%" y="-10%" width="200%" height="120%">
+          <feGaussianBlur stdDeviation="1.6" />
+        </filter>
+        <clipPath id={`${u}hc`}>
+          <path d={handle} />
+        </clipPath>
+        <clipPath id={`${u}sc`}>
+          <path d={skirt} />
+        </clipPath>
+      </defs>
+
+      {/* cabo de nogueira */}
+      <path d={handle} fill={g("w")} />
+      <ellipse cx="75" cy="34" rx="25" ry="27" fill={g("k")} />
+      <g clipPath={`url(#${u}hc)`}>
+        <rect x="40" y="0" width="70" height="170" fill="#000" filter={`url(#${u}grain)`} opacity=".55" />
+        {/* sulcos do torno */}
+        <path d="M64 61 Q75 65 86 61" stroke="#0d0602" strokeWidth="2.2" fill="none" />
+        <path d="M63 64 Q75 68 87 64" stroke="rgba(230,170,110,.35)" strokeWidth="1" fill="none" />
+        <path d="M47 100 Q75 108 103 100" stroke="#120802" strokeWidth="1.6" fill="none" opacity=".8" />
+        <path d="M47 102.5 Q75 110.5 103 102.5" stroke="rgba(230,170,110,.28)" strokeWidth="1" fill="none" />
+        <path d="M50 150 Q75 157 100 150" stroke="#120802" strokeWidth="1.8" fill="none" opacity=".85" />
+        <path d="M51 152.5 Q75 159.5 99 152.5" stroke="rgba(230,170,110,.25)" strokeWidth="1" fill="none" />
+        {/* brilho do verniz */}
+        <path d="M64 18 C59 26 59 40 64 50" stroke="rgba(255,226,180,.55)" strokeWidth="3" fill="none" strokeLinecap="round" filter={`url(#${u}soft)`} />
+        <path d="M62 84 C54 100 52 124 57 148" stroke="rgba(255,220,170,.4)" strokeWidth="4" fill="none" strokeLinecap="round" filter={`url(#${u}soft)`} />
+      </g>
+
+      {/* virola de latão com serrilhado */}
+      <rect x="59" y="163" width="32" height="42" fill={g("b")} />
+      <rect x="59" y="163" width="32" height="8" fill={g("ao")} />
+      <g stroke="rgba(30,18,3,.55)" strokeWidth=".8">
+        {[62, 65, 68, 71, 74, 77, 80, 83, 86, 89].map((x) => (
+          <path key={x} d={`M${x} 176 V196`} />
+        ))}
+      </g>
+      <path d="M59 175 H91 M59 197 H91" stroke="#2a1904" strokeWidth="1" />
+      <ellipse cx="75" cy="205" rx="16" ry="3.5" fill="#3a2508" />
+      {/* colar */}
+      <rect x="54" y="205" width="42" height="17" rx="2" fill={g("b")} />
+      <rect x="54" y="205" width="42" height="6" fill={g("ao")} />
+      <path d="M54 213 H96" stroke="rgba(255,240,190,.45)" strokeWidth="1" />
+      <ellipse cx="75" cy="222" rx="21" ry="5" fill="#2e1d05" />
+
+      {/* saia de latão até a base */}
+      <path d={skirt} fill={g("b")} />
+      <g clipPath={`url(#${u}sc)`}>
+        <rect x="30" y="222" width="90" height="14" fill={g("ao")} />
+        <path d="M66 228 C64 252 56 270 46 288" stroke="rgba(255,248,215,.75)" strokeWidth="3" fill="none" filter={`url(#${u}soft)`} />
+        <path d="M86 230 C88 254 96 272 104 288" stroke="rgba(255,220,150,.22)" strokeWidth="2" fill="none" />
+      </g>
+
+      {/* base: chanfro claro em cima, cinta, face escura embaixo */}
+      <ellipse cx="75" cy="290" rx="40" ry="11" fill={g("bt")} />
+      <ellipse cx="75" cy="290" rx="30" ry="7.5" fill="none" stroke="rgba(60,40,8,.5)" strokeWidth="1" />
+      <path d="M35 290 V322 A40 11 0 0 0 115 322 V290 A40 11 0 0 1 35 290 Z" fill={g("b")} />
+      <path d="M35 292 A40 11 0 0 0 115 292" stroke="rgba(0,0,0,.45)" strokeWidth="3" fill="none" />
+      <path d="M35 306 A40 11 0 0 0 115 306" stroke="rgba(30,18,3,.6)" strokeWidth="1.2" fill="none" />
+      <path d="M35 308 A40 11 0 0 0 115 308" stroke="rgba(255,236,180,.35)" strokeWidth="1" fill="none" />
+      <path d="M46 296 V322" stroke="rgba(255,250,220,.6)" strokeWidth="2.4" filter={`url(#${u}soft)`} />
+      <path d="M35 322 A40 11 0 0 0 115 322" stroke="#130b01" strokeWidth="2" fill="none" />
     </svg>
   );
 }
