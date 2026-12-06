@@ -21,7 +21,11 @@ export type SfxName =
   | "treasure"
   | "gameWin"
   | "gameLose"
-  | "flee";
+  | "flee"
+  | "cardFan"
+  | "boneDice"
+  | "paper"
+  | "stamp";
 
 const hz = (midi: number) => 440 * 2 ** ((midi - 69) / 12);
 
@@ -459,6 +463,27 @@ class Engine {
       case "flee":
         this.noise(t, 0.4, 0.1, "bandpass", 600, B, 3000);
         [74, 72, 69, 67].forEach((n, i) => this.pluck(n, t + 0.05 + i * 0.06, 0.18, 0.07, B, 3500));
+        break;
+      // lobby (taverna)
+      case "cardFan":
+        // cartas deslizando umas sobre as outras
+        for (let i = 0; i < 5; i++) this.noise(t + i * 0.028, 0.07, 0.07, "bandpass", 3200 + i * 260, B, 5200);
+        break;
+      case "boneDice":
+        // osso batendo na madeira: estalos secos e um quique mais grave
+        for (let i = 0; i < 4; i++) {
+          const at = t + i * 0.07 + Math.random() * 0.03;
+          this.noise(at, 0.025, 0.16 - i * 0.025, "bandpass", 1500 + Math.random() * 900, B);
+          this.drum(at, 0.05, 420, 260, 0.05, B);
+        }
+        break;
+      case "paper":
+        this.noise(t, 0.22, 0.09, "bandpass", 1800, B, 4200);
+        this.noise(t + 0.12, 0.14, 0.05, "highpass", 3500, B);
+        break;
+      case "stamp":
+        this.drum(t, 0.4, 150, 55, 0.22, B);
+        this.noise(t, 0.06, 0.1, "lowpass", 900, B);
         break;
     }
   }

@@ -1,0 +1,259 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
+import { engine } from "@/lib/audio/sound";
+import { skillName } from "../SkillSelect";
+import { Icon, PosterEmblem, Quill, Sinete, Torn, WaxSeal } from "./Art";
+import { hashSeed } from "./art";
+
+type Vp = { w: number; h: number };
+
+function useEsc(onClose: () => void) {
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", k);
+    return () => window.removeEventListener("keydown", k);
+  }, [onClose]);
+}
+
+const MIN_SEATS = 2;
+const MAX_SEATS = 9;
+
+/** Cartaz em branco para preencher e pregar na parede (criar mesa). */
+export function CreateTableDialog({ username, vp, onClose }: { username: string; vp: Vp; onClose: () => void }) {
+  const router = useRouter();
+  const [name, setName] = useState("");
+  const [seats, setSeats] = useState(6);
+  const [skill, setSkill] = useState(20);
+  const [busy, setBusy] = useState(false);
+  const [pinned, setPinned] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  useEsc(onClose);
+
+  const W = 480, H = 800;
+  const s = Math.min(vp.w / W, (vp.h - 70) / H, 1.25);
+
+  async function create(e: React.FormEvent) {
+    e.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setErr(null);
+    const res = await fetch("/api/rooms", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name, maxPlayers: seats, botSkill: skill }),
+    }).catch(() => null);
+    const data = res ? await res.json().catch(() => ({})) : {};
+    if (!res?.ok) {
+      setBusy(false);
+      return setErr(data.error ?? "Não foi possível criar a mesa.");
+    }
+    engine.sfx("stamp");
+    setPinned(true);
+    router.push(`/sala/${data.code}`);
+  }
+
+  return (
+    <>
+      <div className="tv-modal wallbg" role="dialog" aria-modal="true" aria-label="Criar uma mesa">
+        <div className="tv-dlgbox" style={{ width: W, height: H, transform: `translate(${(vp.w - W * s) / 2}px, ${Math.max(0, (vp.h - 70 - H * s) / 2)}px) scale(${s})` }}>
+          <form className="tv-dlgcol" onSubmit={create}>
+            <div className={`tv-newposter ${pinned ? "pinned" : ""}`}>
+              <i className="tv-paste" />
+              <Torn amp={3} seed={77} className="tv-bill tv-poster">
+                <div className="ink">
+                  <div className="kick">{skill >= 25 ? "Desafio" : "Procuram-se"}</div>
+                  <div className="rule" />
+                  <div className="emb">
+                    <PosterEmblem kind={hashSeed(name.trim() || username)} />
+                  </div>
+                </div>
+                <input
+                  className="title"
+                  value={name}
+                  maxLength={40}
+                  placeholder={`Mesa de ${username}`}
+                  onChange={(e) => setName(e.target.value)}
+                  aria-label="Nome da mesa"
+                  autoComplete="off"
+                />
+                <div className="by">mesa de {username}</div>
+                <div className="row">
+                  <span>Lugares</span>
+                  <span className="tv-step">
+                    <button type="button" className="tv-brass" onClick={() => setSeats(Math.max(MIN_SEATS, seats - 1))} disabled={seats <= MIN_SEATS} aria-label="Menos lugares">
+                      −
+                    </button>
+                    <span className="val">{seats}</span>
+                    <button type="button" className="tv-brass" onClick={() => setSeats(Math.min(MAX_SEATS, seats + 1))} disabled={seats >= MAX_SEATS} aria-label="Mais lugares">
+                      +
+                    </button>
+                  </span>
+                </div>
+                <div className="row">
+                  <span>Bots</span>
+                  <span className="val">
+                    nv. {skill} · {skillName(skill)}
+                  </span>
+                </div>
+                <input type="range" className="tv-range" min={1} max={30} step={1} value={skill} onChange={(e) => setSkill(Number(e.target.value))} aria-label="Dificuldade dos bots" />
+                <div className="lug">1 de {seats} lugares</div>
+              </Torn>
+              <div className="tv-tabs" aria-hidden>
+                {Array.from({ length: seats }, (_, i) => (
+                  <Torn key={i} amp={2} seed={80 + i} className={`tv-tab tv-bill ${i === 0 ? "gone" : ""}`}>
+                    {i > 0 && (
+                      <>
+                        <Icon name="pawn" />
+                        <span>sentar</span>
+                      </>
+                    )}
+                  </Torn>
+                ))}
+              </div>
+              <i className="tv-nail" style={{ left: "50%", top: 6, marginLeft: -4 }} />
+            </div>
+            <button type="submit" className="tv-btn-brass tv-brass tv-pin-btn" disabled={busy}>
+              {busy ? "Pregando…" : "Pregar na parede"}
+            </button>
+          </form>
+        </div>
+      </div>
+      <button type="button" className="tv-back tv-btn-icon tv-brass" onClick={onClose} aria-label="Voltar" title="Voltar (Esc)">
+        <Icon name="back" />
+      </button>
+      <div className={`tv-hint ${err ? "err" : ""}`} role={err ? "alert" : undefined}>
+        {err ?? "preencha o cartaz e pregue na parede"}
+      </div>
+    </>
+  );
+}
+
+type Phase = "write" | "stamping" | "sealed" | "sent";
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * Carta de perto: o jogador escreve o código da mesa como remetente e carimba o selo de cera com o sinete.
+ * onJoin devolve true (entrou) ou a mensagem de erro.
+ */
+export function LetterDialog({ vp, onClose, onJoin }: { vp: Vp; onClose: () => void; onJoin: (code: string) => Promise<true | string> }) {
+  const [code, setCode] = useState("");
+  const [sealed, setSealed] = useState("");
+  const [phase, setPhase] = useState<Phase>("write");
+  const [err, setErr] = useState<string | null>(null);
+  const input = useRef<HTMLInputElement>(null);
+  useEsc(onClose);
+  useEffect(() => {
+    input.current?.focus({ preventScroll: true });
+  }, []);
+
+  // caixa de 1000x740; em telas estreitas corta as bordas e mantém o envelope inteiro
+  const W = 1000, H = 740;
+  const s = Math.min(vp.w / 860, (vp.h - 60) / H, 1.3);
+  const ready = code.length === 5 && phase === "write";
+
+  async function stamp() {
+    if (!ready) {
+      if (phase === "write") input.current?.focus();
+      return;
+    }
+    setErr(null);
+    setSealed(code);
+    setPhase("stamping");
+    setTimeout(() => {
+      engine.sfx("stamp");
+      setPhase((p) => (p === "stamping" ? "sealed" : p));
+    }, 270);
+    const [res] = await Promise.all([onJoin(code), wait(750)]);
+    if (res === true) {
+      engine.sfx("paper");
+      setPhase("sent");
+      return;
+    }
+    setErr(res);
+    await wait(900);
+    setPhase("write");
+    input.current?.focus();
+  }
+
+  const stamped = phase === "sealed" || phase === "sent";
+  const hint =
+    err ??
+    (phase === "sent"
+      ? `carta enviada · entrando na mesa ${sealed}…`
+      : phase !== "write"
+        ? "selando a carta…"
+        : code.length < 5
+          ? "escreva o código da mesa como remetente e carimbe o selo"
+          : "agora carimbe o selo com o sinete");
+
+  return (
+    <>
+      <div className="tv-modal woodbg" role="dialog" aria-modal="true" aria-label="Entrar numa mesa com o código">
+        <div className="tv-dlgbox" style={{ width: W, height: H, transform: `translate(${vp.w / 2 - 500 * s}px, ${Math.max(0, (vp.h - 60 - H * s) / 2)}px) scale(${s})` }}>
+          <i className="tv-stain" style={{ left: -10, top: 560, width: 190, height: 190, opacity: 0.55 }} />
+          <div className="tv-waxstick" style={{ left: 800, top: 690 }} />
+          <div className="tv-bigenv">
+            <div className="sh" />
+            <div className="paper" />
+            <svg className="lines" viewBox="0 0 800 510" width="800" height="510" aria-hidden>
+              <path d="M0 510 L400 252 L800 510" fill="rgba(255,240,210,.06)" stroke="rgba(50,25,5,.5)" strokeWidth="2" />
+              <path d="M2 514 L400 258 L798 514" fill="none" stroke="rgba(0,0,0,.16)" strokeWidth="5" />
+              <text x="400" y="372" textAnchor="middle" style={{ fontFamily: "var(--tv-cinzel), Georgia, serif" }} fontWeight="700" fontSize="22" letterSpacing="6" fill="rgba(60,30,8,.8)">
+                REMETENTE
+              </text>
+              <path d="M250 458 H550" stroke="rgba(60,30,8,.6)" strokeWidth="2" />
+              <text x="400" y="486" textAnchor="middle" style={{ fontFamily: "var(--tv-fell), Georgia, serif" }} fontStyle="italic" fontSize="17" fill="rgba(60,30,8,.6)">
+                código da mesa
+              </text>
+            </svg>
+            <input
+              ref={input}
+              className="tv-hand"
+              value={code}
+              onChange={(e) => {
+                setErr(null);
+                setCode(
+                  e.target.value
+                    .toUpperCase()
+                    .replace(/[^A-Z0-9]/g, "")
+                    .slice(0, 5),
+                );
+              }}
+              onKeyDown={(e) => e.key === "Enter" && void stamp()}
+              placeholder="·····"
+              maxLength={5}
+              disabled={phase !== "write"}
+              aria-label="Código da mesa"
+              autoComplete="off"
+              autoCapitalize="characters"
+              spellCheck={false}
+              enterKeyHint="send"
+            />
+            <div className="flapwrap">
+              <i />
+            </div>
+            <div className="tv-seat">
+              <i className="tv-stamp-shadow" />
+              {stamped ? (
+                <WaxSeal key={sealed} className="pressed" size={160} icon="tv-i-key" text={`DHJULIAN'S GAME · MESA ${sealed} ·`} seed={21} />
+              ) : (
+                <WaxSeal size={150} plain seed={21} />
+              )}
+            </div>
+          </div>
+          <button type="button" className="tv-sinete-btn" onClick={() => void stamp()} disabled={!ready} aria-label="Carimbar o selo e entrar na mesa" title={ready ? "Carimbar o selo" : "Escreva o código primeiro"} />
+          <Sinete className={`tv-sinete ${phase === "stamping" ? "stamping" : stamped ? "done" : ""}`} />
+          <Quill className={`tv-quill ${phase !== "write" || code.length === 5 ? "away" : ""}`} />
+        </div>
+      </div>
+      <button type="button" className="tv-back tv-btn-icon tv-brass" onClick={onClose} aria-label="Voltar" title="Voltar (Esc)">
+        <Icon name="back" />
+      </button>
+      <div className={`tv-hint ${err ? "err" : ""}`} role={err ? "alert" : undefined} aria-live="polite">
+        {hint}
+      </div>
+    </>
+  );
+}
