@@ -6,12 +6,14 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { engine } from "@/lib/audio/sound";
 import { Icon, TavernDefs, TavernSign, WoodBrassDefs } from "./Art";
-import { DiceThrow } from "./DiceThrow";
+import { loadAnim } from "./anim";
+import { baked } from "./baked";
+import { DiceThrow, throwSrc } from "./DiceThrow";
 import { CreateTableDialog, LetterDialog } from "./Dialogs";
 import { Dust } from "./Dust";
 import { tavernFonts } from "./fonts";
 import { useLeaders, useMe, useRankedQueue, useRooms, useViewport } from "./hooks";
-import { Decals, DeckObj, DiceObj, EnvelopeObj, HeroesScroll, Profile, RankedSheet, ResumeStrip, WallBoard, WallGrid } from "./Scene";
+import { Decals, DeckObj, DiceObj, EnvelopeObj, HeroesScroll, Profile, RankedSheet, ResumeStrip, TableArt, WallBoard, WallGrid, type TableObj } from "./Scene";
 
 type Dialog = null | "create" | "letter";
 type Tab = "jogar" | "mesas" | "herois";
@@ -49,6 +51,8 @@ export function TavernLobby({ username }: { username: string }) {
   const [tab, setTab] = useState<Tab>("jogar");
   const [tabDir, setTabDir] = useState<"" | "l" | "r">("");
   const [wallMsg, setWallMsg] = useState<string | null>(null);
+  // celular: objeto da mesa tocado (a animação gravada dele aparece)
+  const [playing, setPlaying] = useState<TableObj | null>(null);
   const msgTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
   const mainRef = useRef<HTMLElement>(null);
@@ -131,6 +135,7 @@ export function TavernLobby({ username }: { username: string }) {
     later(() => {
       setDialog(null);
       setClosing(false);
+      setPlaying(null);
     }, CLOSE_MS);
   }, [closing, later]);
   const playLocal = useCallback(() => setThrowing(true), []);
@@ -144,9 +149,18 @@ export function TavernLobby({ username }: { username: string }) {
   // o áudio só pode começar depois de um toque/clique
   const unlock = useCallback(() => engine.unlock(), []);
 
+  const mobile = !!vp && (vp.w < 900 || vp.w / vp.h < 1.1);
+  // no celular, as animações gravadas dos objetos já vêm baixadas antes do toque
+  useEffect(() => {
+    if (!mobile) return;
+    const t = setTimeout(() => {
+      for (const src of [baked("deck-tap"), baked("env-tap"), throwSrc()]) void loadAnim(src).catch(() => undefined);
+    }, 1200);
+    return () => clearTimeout(t);
+  }, [mobile]);
+
   if (!vp) return <div className={`tv ${tavernFonts}`} />;
 
-  const mobile = vp.w < 900 || vp.w / vp.h < 1.1;
   const wall = { rooms: rooms.open, loaded: rooms.loaded, msg: wallMsg, onJoin: joinFromWall, onOpen: openRoom, onCreate: create, onRefresh: () => void rooms.reload() };
   const dialogs =
     dialog === "create" ? (
@@ -234,10 +248,32 @@ export function TavernLobby({ username }: { username: string }) {
               <ResumeStrip rooms={rooms.mine} onOpen={openRoom} />
               <RankedSheet me={me} rq={rq} mobile />
               <div className="tv-mobjs">
+                <TableArt scale={mScale} playing={playing} />
                 <div className="tv-mplane" style={{ transform: `rotateX(34deg) scale(${mScale})` }}>
-                  <DeckObj onCreate={create} at={[16, 24]} />
-                  <EnvelopeObj onOpen={letter} at={[160, 74]} />
-                  <DiceObj onPlay={playLocal} at={[362, 62]} />
+                  <DeckObj
+                    lite
+                    onCreate={(el) => {
+                      setPlaying("deck");
+                      create(el);
+                    }}
+                    at={[16, 24]}
+                  />
+                  <EnvelopeObj
+                    lite
+                    onOpen={(el) => {
+                      setPlaying("env");
+                      letter(el);
+                    }}
+                    at={[160, 74]}
+                  />
+                  <DiceObj
+                    lite
+                    onPlay={() => {
+                      setPlaying("dice");
+                      playLocal();
+                    }}
+                    at={[362, 62]}
+                  />
                 </div>
               </div>
             </>

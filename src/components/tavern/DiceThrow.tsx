@@ -2,7 +2,10 @@
 
 import { useEffect, useRef, useState } from "react";
 import { engine } from "@/lib/audio/sound";
+import { AnimImg } from "./AnimImg";
 import { Pips } from "./Art";
+import { baked } from "./baked";
+import { useLite } from "./hooks";
 
 type Vp = { w: number; h: number };
 
@@ -37,22 +40,54 @@ const TOSSES: Toss[] = [
 ];
 
 /**
+ * No celular os dados não são montados em 3D: tocam lançamentos gravados (WebP animado, `npm run assar animacoes`),
+ * um sorteado por visita. As faces finais de cada gravação:
+ */
+export const THROW_FACES: [number, number][] = [
+  [6, 5],
+  [3, 4],
+  [1, 2],
+  [5, 3],
+];
+/** folga da gravação em volta da área de desenho (os dados entram por baixo, de fora dela) */
+export const THROW_PAD = 120;
+let chosen = 0;
+/** o lançamento gravado desta visita (o lobby já baixa ele antes do toque) */
+export const throwSrc = () => baked(`throw-${(chosen ||= 1 + Math.floor(Math.random() * THROW_FACES.length))}`);
+
+/**
  * Lançamento dos dados de perto (partida contra bots): a câmera "corta" para o tampo, dois dados grandes
  * entram da mão do jogador, quicam três vezes girando e param numa face sorteada; depois a tela escurece.
  * Um toque em qualquer lugar pula a animação.
  */
-export function DiceThrow({ vp, onDone }: { vp: Vp; onDone: () => void }) {
+export function DiceThrow({ vp, onDone, faces, bake = false }: { vp: Vp; onDone: () => void; faces?: [number, number]; bake?: boolean }) {
   const els = useRef<HTMLElement[][]>([]);
   const [settled, setSettled] = useState(false);
   const done = useRef(onDone);
   const skip = useRef<() => void>(() => {});
+  const lite = useLite() && !bake;
+  const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
   useEffect(() => {
     done.current = onDone;
   }, [onDone]);
 
+  /** sons, letreiro e fim, contados a partir do momento em que os dados saem da mão */
+  const schedule = (end: () => void) => {
+    const at = (ms: number, fn: () => void) => timers.current.push(setTimeout(fn, ms));
+    engine.sfx("dice");
+    at(T * 0.3, () => engine.sfx("boneDice"));
+    at(T * 0.62 + 70, () => engine.sfx("boneDice"));
+    at(T + 120, () => setSettled(true));
+    at(T + 760, end);
+  };
+  const scheduleRef = useRef(schedule);
   useEffect(() => {
-    const timers: ReturnType<typeof setTimeout>[] = [];
-    const at = (ms: number, fn: () => void) => timers.push(setTimeout(fn, ms));
+    const t = timers.current;
+    return () => t.forEach(clearTimeout);
+  }, []);
+
+  useEffect(() => {
+    if (lite) return;
     let ended = false;
     const end = () => {
       if (ended) return;
@@ -64,7 +99,7 @@ export function DiceThrow({ vp, onDone }: { vp: Vp; onDone: () => void }) {
     TOSSES.forEach((t, i) => {
       const [pos, sh, hop, rot] = els.current[i] ?? [];
       if (!pos || !sh || !hop || !rot) return;
-      const v = 1 + Math.floor(Math.random() * 6);
+      const v = faces?.[i] ?? 1 + Math.floor(Math.random() * 6);
       const [bx, by] = UP[v];
       const fx = bx + 720, fy = by + 360, a = t.yaw;
       const opts = { duration: T, delay: t.delay, fill: "both" as const };
@@ -100,16 +135,14 @@ export function DiceThrow({ vp, onDone }: { vp: Vp; onDone: () => void }) {
         ),
       );
     });
-    engine.sfx("dice");
-    at(T * 0.3, () => engine.sfx("boneDice"));
-    at(T * 0.62 + 70, () => engine.sfx("boneDice"));
-    at(T + 120, () => setSettled(true));
-    at(T + 760, end);
+    if (!bake) scheduleRef.current(end);
+    const t = timers.current;
     return () => {
-      timers.forEach(clearTimeout);
+      t.forEach(clearTimeout);
+      t.length = 0;
       anims.forEach((x) => x.cancel());
     };
-  }, []);
+  }, [lite, bake, faces]);
 
   const s = Math.min(vp.w / BOX.w, vp.h / BOX.h);
   const keep = (i: number, k: number) => (el: HTMLElement | null) => {
@@ -120,7 +153,8 @@ export function DiceThrow({ vp, onDone }: { vp: Vp; onDone: () => void }) {
     <div className="tv-throw" onPointerDown={() => skip.current()} role="presentation">
       <div className="tv-throw-box" style={{ width: BOX.w, height: BOX.h, transform: `translate(${(vp.w - BOX.w * s) / 2}px, ${(vp.h - BOX.h * s) / 2}px) scale(${s})` }}>
         <div className="tv-throw-floor">
-          {TOSSES.map((_, i) => (
+          {!lite &&
+            TOSSES.map((_, i) => (
             <div key={i} className="pos" ref={keep(i, 0)}>
               <i className="sh" ref={keep(i, 1)} />
               <div className="hop" ref={keep(i, 2)}>
@@ -136,8 +170,30 @@ export function DiceThrow({ vp, onDone }: { vp: Vp; onDone: () => void }) {
                 </div>
               </div>
             </div>
-          ))}
+            ))}
         </div>
+        {lite && (
+          <AnimImg
+            src={throwSrc()}
+            className="tv-throw-rec"
+            style={{ left: -THROW_PAD, top: -THROW_PAD, width: BOX.w + 2 * THROW_PAD, height: BOX.h + 2 * THROW_PAD }}
+            fallbackMs={2500}
+            onStart={() => {
+              let ended = false;
+              const end = () => {
+                if (ended) return;
+                ended = true;
+                done.current();
+              };
+              skip.current = end;
+              schedule(end);
+            }}
+            onDone={() => {
+              // só chega aqui se a gravação não carregou a tempo
+              if (!timers.current.length) done.current();
+            }}
+          />
+        )}
       </div>
       <div className={`tv-throw-label ${settled ? "on" : ""}`}>Contra os bots…</div>
     </div>

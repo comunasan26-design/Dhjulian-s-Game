@@ -1,6 +1,9 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { loadAnim } from "../tavern/anim";
+import { AnimImg } from "../tavern/AnimImg";
+import { LITE_QUERY, useLite } from "../tavern/hooks";
 
 const cache = new Map<string, Promise<unknown>>();
 
@@ -17,8 +20,19 @@ function loadData(name: string): Promise<unknown> {
   return p;
 }
 
+/** No celular as animações vêm gravadas (WebP animado em public/animacoes, `npm run assar animacoes`). */
+const webp = (name: string) => `/animacoes/${name}.webp`;
+/** as que aparecem em quase toda partida */
+const COMMON = ["combate", "nivel", "tesouro"];
+
 /** Pré-carrega o player e as animações (chamar quando o jogo abre). */
 export function preloadLottie(names: string[]) {
+  if (window.matchMedia?.(LITE_QUERY).matches) {
+    // celular: só as que aparecem toda hora, aos poucos; as outras baixam quando acontecem
+    const common = names.filter((n) => COMMON.includes(n));
+    common.forEach((n, i) => setTimeout(() => void loadAnim(webp(n)).catch(() => undefined), 1500 + i * 1500));
+    return;
+  }
   void import("lottie-web/build/player/lottie_light").catch(() => undefined);
   for (const n of names) void loadData(n).catch(() => undefined);
 }
@@ -27,10 +41,12 @@ export function preloadLottie(names: string[]) {
 export function LottiePlayer({ name, onDone, className }: { name: string; onDone?: () => void; className?: string }) {
   const ref = useRef<HTMLDivElement>(null);
   const done = useRef(onDone);
+  const lite = useLite();
   useEffect(() => {
     done.current = onDone;
   });
   useEffect(() => {
+    if (lite) return;
     let cancelled = false;
     let destroy: (() => void) | null = null;
     // se algo falhar, não trava a fila de animações
@@ -58,6 +74,12 @@ export function LottiePlayer({ name, onDone, className }: { name: string; onDone
       window.clearTimeout(fallback);
       destroy?.();
     };
-  }, [name]);
+  }, [name, lite]);
+  if (lite)
+    return (
+      <div className={className} aria-hidden>
+        <AnimImg src={webp(name)} onDone={() => done.current?.()} style={{ display: "block", width: "100%", height: "100%", maxWidth: "none" }} />
+      </div>
+    );
   return <div ref={ref} className={className} aria-hidden />;
 }

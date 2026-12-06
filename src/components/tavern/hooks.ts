@@ -174,6 +174,20 @@ export function useViewport(): { w: number; h: number } | null {
   return { w, h };
 }
 
+/** Telas de celular (as mesmas em que o lobby vira abas): usam as versões leves, com imagens prontas. */
+export const LITE_QUERY = "(max-width: 899px), (max-aspect-ratio: 11/10)";
+export function useLite(): boolean {
+  return useSyncExternalStore(
+    (l) => {
+      const m = window.matchMedia(LITE_QUERY);
+      m.addEventListener("change", l);
+      return () => m.removeEventListener("change", l);
+    },
+    () => window.matchMedia(LITE_QUERY).matches,
+    () => false,
+  );
+}
+
 /** Som ligado/desligado (reage ao botão de som). */
 export function useSoundOn() {
   return useSyncExternalStore(

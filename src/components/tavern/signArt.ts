@@ -17,6 +17,8 @@ interface Plank {
 export const SIGN_BOX = { x: -22, y: -66, w: 566, h: 234 };
 /** Centro do subtítulo (para posicionar os naipes depois de medir o texto). */
 export const SIGN_SUB = { x: 261, y: 121.5 };
+/** caixa do desenho da placa (as correntes sobem acima do topo) */
+export const SIGN_VIEW = { x: -22, y: -66, w: 566, h: 234 };
 
 export function signMarkup(): string {
   let s = 20231;
@@ -172,7 +174,7 @@ export function signMarkup(): string {
     </filter>`;
 
   const allPlanks = planks.map((p) => `<path d="${p.d}"/>`).join("");
-  const V = { x: -22, y: -66, w: 566, h: 234 };
+  const V = SIGN_VIEW;
 
   return `<svg viewBox="${V.x} ${V.y} ${V.w} ${V.h}" width="${V.w}" height="${V.h}">
   <defs>

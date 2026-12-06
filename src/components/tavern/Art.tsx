@@ -1,8 +1,15 @@
 "use client";
 
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, type CSSProperties, type ReactNode } from "react";
-import { coinMarkup, safeId, tornPolygon, waxSealMarkup, type Metal, type SealOpts } from "./art";
-import { SIGN_SUB, signMarkup } from "./signArt";
+import { coinMarkup, safeId, sealBox, tornPolygon, waxSealMarkup, type Metal, type SealOpts } from "./art";
+import { baked, COINS, PAD } from "./baked";
+import { SIGN_SUB, SIGN_VIEW, signMarkup } from "./signArt";
+
+/** Imagem assada posicionada dentro da peça (cobre a caixa da peça mais a folga). */
+function BakedImg({ name, left, top, width, height }: { name: string; left: number; top: number; width: number; height: number }) {
+  // eslint-disable-next-line @next/next/no-img-element
+  return <img className="tv-baked" src={baked(name)} alt="" aria-hidden draggable={false} decoding="async" style={{ left, top, width, height }} />;
+}
 
 /** Ícones (sprite) e filtros de tinta, giz e entalhe usados no lobby. Renderizar uma vez. */
 export function TavernDefs() {
@@ -96,17 +103,39 @@ export function TavernDefs() {
   );
 }
 
-/** Selo de cera (relevo iluminado). O elemento tem o tamanho do disco; fitas e sombra saem para fora. */
-export function WaxSeal({ size, className = "", style, ...o }: Omit<SealOpts, "id"> & { className?: string; style?: CSSProperties }) {
+/**
+ * Selo de cera (relevo iluminado). O elemento tem o tamanho do disco; fitas e sombra saem para fora.
+ * Com `baked`, mostra a imagem pronta com esse nome (o mesmo selo fotografado em /dev/assar).
+ */
+export function WaxSeal({ size, className = "", style, baked: bake, ...o }: Omit<SealOpts, "id"> & { className?: string; style?: CSSProperties; baked?: string }) {
   const id = safeId(useId());
-  const { svg } = useMemo(() => waxSealMarkup({ ...o, id, size }), [id, size, o.icon, o.text, o.ribbon, o.seed, o.color, o.plain]); // eslint-disable-line react-hooks/exhaustive-deps
+  const svg = useMemo(() => (bake ? "" : waxSealMarkup({ ...o, id, size }).svg), [bake, id, size, o.icon, o.text, o.ribbon, o.seed, o.color, o.plain]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (bake) {
+    const b = sealBox(size, o.ribbon), p = size * PAD.seal;
+    return (
+      <span className={`tv-wax ${className}`} style={{ width: size, height: size, ...style }}>
+        <BakedImg name={bake} left={b.left - p} top={b.top - p} width={b.width + 2 * p} height={b.height + 2 * p} />
+      </span>
+    );
+  }
   return <span className={`tv-wax ${className}`} style={{ width: size, height: size, ...style }} dangerouslySetInnerHTML={{ __html: svg }} />;
 }
 
-/** Moeda antiga com a posição no ranking. */
-export function Coin({ n, metal, size }: { n: number; metal: Metal; size: number }) {
+export const coinName = (n: number, metal: Metal) => `coin-${metal}-${n}`;
+
+/** Moeda antiga com a posição no ranking (as primeiras posições vêm assadas). */
+export function Coin({ n, metal, size, live = false }: { n: number; metal: Metal; size: number; live?: boolean }) {
   const id = safeId(useId());
-  const svg = useMemo(() => coinMarkup(id, n, metal, size), [id, n, metal, size]);
+  const bake = !live && n <= COINS;
+  const svg = useMemo(() => (bake ? "" : coinMarkup(id, n, metal, size)), [bake, id, n, metal, size]);
+  if (bake) {
+    const p = size * PAD.coin;
+    return (
+      <span className="tv-coin" style={{ position: "relative", width: size, height: size }}>
+        <BakedImg name={coinName(n, metal)} left={-p} top={-p} width={size + 2 * p} height={size + 2 * p} />
+      </span>
+    );
+  }
   return <span className="tv-coin" style={{ width: size, height: size }} dangerouslySetInnerHTML={{ __html: svg }} />;
 }
 
@@ -155,8 +184,20 @@ export function Torn({
   );
 }
 
-/** Placa pendurada com o nome do jogo. */
-export function TavernSign({ className = "" }: { className?: string }) {
+/** Placa pendurada com o nome do jogo (assada; `live` desenha o SVG). */
+export function TavernSign({ className = "", live = false }: { className?: string; live?: boolean }) {
+  if (!live) {
+    const p = PAD.sign;
+    return (
+      <div className={`tv-sign ${className}`} role="img" aria-label="Dhjulian's Game — Masmorra de Cartas" style={{ position: "relative", width: SIGN_VIEW.w, height: SIGN_VIEW.h }}>
+        <BakedImg name="sign" left={-p} top={-p} width={SIGN_VIEW.w + 2 * p} height={SIGN_VIEW.h + 2 * p} />
+      </div>
+    );
+  }
+  return <LiveSign className={className} />;
+}
+
+function LiveSign({ className }: { className: string }) {
   const ref = useRef<HTMLDivElement>(null);
   const svg = useMemo(() => signMarkup(), []);
   useEffect(() => {
@@ -192,8 +233,11 @@ export function TavernSign({ className = "" }: { className?: string }) {
   return <div ref={ref} className={`tv-sign ${className}`} role="img" aria-label="Dhjulian's Game — Masmorra de Cartas" dangerouslySetInnerHTML={{ __html: svg }} />;
 }
 
-/** Ponta torneada do rolo do pergaminho. */
-export function ScrollKnob({ side }: { side: "l" | "r" }) {
+/** Ponta torneada do rolo do pergaminho (assada; a da direita é a mesma espelhada). */
+export function ScrollKnob({ side, live = false }: { side: "l" | "r"; live?: boolean }) {
+  if (!live)
+    // eslint-disable-next-line @next/next/no-img-element
+    return <img className={`tv-knob tv-img ${side}`} src={baked("knob")} alt="" aria-hidden draggable={false} decoding="async" />;
   return (
     <svg className={`tv-knob ${side}`} viewBox="-10 -4 54 64" aria-hidden>
       <ellipse cx="-3" cy="28" rx="5" ry="7" fill="url(#tv-wd)" />
@@ -352,8 +396,11 @@ export function Die({ pips, className = "", style }: { pips: [number, number, nu
  * fica centrada em (75, 324). Cilindros com reflexo vertical, veios da madeira, sulcos do torno,
  * sombras de contato entre as peças e o chanfro da base.
  */
-export function Sinete({ className = "", style }: { className?: string; style?: CSSProperties }) {
+export function Sinete({ className = "", style, live = false }: { className?: string; style?: CSSProperties; live?: boolean }) {
   const u = safeId(useId());
+  if (!live)
+    // eslint-disable-next-line @next/next/no-img-element
+    return <img className={`tv-img ${className}`} style={{ width: 150, height: 360, ...style }} src={baked("sinete")} alt="" aria-hidden draggable={false} decoding="async" />;
   const g = (n: string) => `url(#${u}${n})`;
   // perfil do cabo (bola, pescoço, pegada torneada) até a virola de latão
   const handle =
@@ -506,7 +553,10 @@ export function Icon({ name, className = "" }: { name: string; className?: strin
 }
 
 /** Costas das cartas do baralho na mesa (couro vermelho com filetes dourados). */
-export function CardBack() {
+export function CardBack({ live = false }: { live?: boolean }) {
+  if (!live)
+    // eslint-disable-next-line @next/next/no-img-element
+    return <img className="tv-img" src={baked("cardback")} alt="" aria-hidden draggable={false} decoding="async" style={{ width: "100%", height: "100%" }} />;
   return (
     <svg viewBox="0 0 250 350" preserveAspectRatio="none" width="100%" height="100%" style={{ display: "block" }} aria-hidden>
       <rect width="250" height="350" rx="16" fill="#2a1a12" />

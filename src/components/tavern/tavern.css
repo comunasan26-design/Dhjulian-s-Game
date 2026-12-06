@@ -56,7 +56,7 @@
     linear-gradient(90deg, transparent 32.8%, rgba(60, 30, 5, 0.22) 33.2%, rgba(255, 235, 190, 0.16) 33.7%, transparent 34.5%),
     linear-gradient(180deg, transparent 48.6%, rgba(60, 30, 5, 0.18) 49.2%, rgba(255, 235, 190, 0.12) 49.8%, transparent 50.6%),
     linear-gradient(160deg, rgba(255, 235, 200, 0.1), transparent 40%, rgba(40, 18, 2, 0.22)),
-    url("/tavern/parchment.svg");
+    url("/tavern/parchment.webp");
   background-size: 100% 100%, 100% 100%, 100% 100%, 600px 600px;
   box-shadow: inset 0 0 55px rgba(70, 32, 4, 0.8), inset 0 0 12px rgba(50, 22, 2, 0.85), inset 0 0 3px rgba(20, 8, 0, 0.9);
 }
@@ -66,7 +66,7 @@
 .tv .tv-stain {
   position: absolute;
   pointer-events: none;
-  background: url("/tavern/ring.svg") center/contain no-repeat;
+  background: url("/tavern/ring.webp") center/contain no-repeat;
   mix-blend-mode: multiply;
   z-index: 1;
 }
@@ -76,7 +76,7 @@
     url("/tavern/scratches.svg"),
     radial-gradient(ellipse at 35% 20%, rgba(255, 180, 110, 0.1), transparent 60%),
     radial-gradient(ellipse at 50% 50%, transparent 55%, rgba(0, 0, 0, 0.45) 100%),
-    url("/tavern/leather.svg");
+    url("/tavern/leather.webp");
   background-size: 600px 600px, 100% 100%, 100% 100%, 500px 500px;
   border-radius: 10px;
   box-shadow:
@@ -208,7 +208,7 @@
     linear-gradient(180deg, rgba(0, 0, 0, 0.7) 0, rgba(0, 0, 0, 0.25) 700px, rgba(0, 0, 0, 0) 808px, rgba(0, 0, 0, 0.55) 1017px, rgba(0, 0, 0, 0.92) 1060px),
     radial-gradient(ellipse 720px 320px at 915px 916px, rgba(255, 120, 40, 0.16), transparent 70%),
     repeating-linear-gradient(90deg, transparent 0 132px, rgba(0, 0, 0, 0.85) 132px 136px, rgba(255, 190, 120, 0.05) 136px 137px, transparent 137px 140px),
-    url("/tavern/wall.svg");
+    url("/tavern/wall.webp");
   background-size: auto, auto, auto, 800px 800px;
 }
 .tv .tv-wallfx {
@@ -303,10 +303,10 @@
     radial-gradient(ellipse 30% 60% at 42% 45%, rgba(255, 170, 80, 0.2), rgba(255, 120, 40, 0.05) 60%, transparent 80%),
     linear-gradient(180deg, rgba(0, 0, 0, 0.8), rgba(0, 0, 0, 0.2) 25%, rgba(0, 0, 0, 0) 50%),
     url("/tavern/scratches.svg"),
-    url("/tavern/grime.svg"),
+    url("/tavern/grime.webp"),
     repeating-linear-gradient(90deg, transparent 0 172px, rgba(0, 0, 0, 0.92) 172px 178px, rgba(255, 200, 140, 0.07) 178px 179px, transparent 179px 180px),
     repeating-linear-gradient(90deg, rgba(0, 0, 0, 0) 0 180px, rgba(0, 0, 0, 0.22) 180px 360px, rgba(40, 20, 5, 0.12) 360px 540px),
-    url("/tavern/woodv.svg");
+    url("/tavern/woodv.webp");
   background-size: auto, auto, 900px 900px, 1000px 1000px, auto, auto, 900px 900px;
   box-shadow: inset 0 3px 0 rgba(255, 200, 140, 0.14), 0 -2px 0 #000;
 }
@@ -325,7 +325,7 @@
   z-index: 5;
   background:
     linear-gradient(180deg, rgba(255, 200, 140, 0.28) 0, rgba(255, 200, 140, 0.05) 6px, rgba(0, 0, 0, 0) 14px, rgba(0, 0, 0, 0.65) 100%),
-    url("/tavern/wood.svg");
+    url("/tavern/wood.webp");
   background-size: auto, 900px 900px;
   border-radius: 14px 14px 0 0;
   box-shadow: 0 -10px 22px rgba(0, 0, 0, 0.65), inset 0 2px 0 rgba(255, 210, 160, 0.25);
@@ -440,9 +440,9 @@
   letter-spacing: 0.16em;
   text-transform: uppercase;
   color: rgba(222, 204, 166, 0.72);
-  -webkit-mask: url("/tavern/chip.svg");
+  -webkit-mask: url("/tavern/chip.webp");
   -webkit-mask-size: 420px 420px;
-  mask: url("/tavern/chip.svg");
+  mask: url("/tavern/chip.webp");
   mask-size: 420px 420px;
 }
 .tv .tv-painted::after {
@@ -527,7 +527,7 @@
     linear-gradient(112deg, transparent 30%, rgba(255, 245, 220, 0.2) 31%, rgba(60, 30, 5, 0.18) 32.4%, transparent 34%),
     linear-gradient(68deg, transparent 61%, rgba(60, 30, 5, 0.16) 62%, rgba(255, 245, 220, 0.15) 63.2%, transparent 64.5%),
     linear-gradient(180deg, rgba(255, 240, 205, 0.1), rgba(50, 25, 5, 0.22)),
-    url("/tavern/parchment.svg");
+    url("/tavern/parchment.webp");
   background-size: 100% 100%, 100% 100%, 100% 100%, 100% 100%, 100% 100%, 100% 100%, 520px 520px;
   box-shadow: inset 0 0 26px rgba(70, 32, 4, 0.55), inset 0 0 6px rgba(50, 22, 2, 0.75);
 }
@@ -697,7 +697,7 @@
   letter-spacing: 0.2em;
   text-transform: uppercase;
   color: #ecd9b4;
-  background: linear-gradient(180deg, rgba(255, 150, 120, 0.12), rgba(0, 0, 0, 0.2)), url("/tavern/parchment.svg");
+  background: linear-gradient(180deg, rgba(255, 150, 120, 0.12), rgba(0, 0, 0, 0.2)), url("/tavern/parchment.webp");
   background-size: auto, 300px 300px;
   background-blend-mode: normal, multiply;
   background-color: #8a1b12;
@@ -724,9 +724,9 @@
   position: absolute;
   z-index: 3;
   background: rgba(214, 196, 160, 0.07);
-  -webkit-mask: url("/tavern/chip.svg");
+  -webkit-mask: url("/tavern/chip.webp");
   -webkit-mask-size: 380px 380px;
-  mask: url("/tavern/chip.svg");
+  mask: url("/tavern/chip.webp");
   mask-size: 380px 380px;
 }
 .tv .tv-empty {
@@ -1063,7 +1063,7 @@
     linear-gradient(90deg, rgba(60, 30, 5, 0.55) 0 1px, transparent 1px 3px, rgba(60, 30, 5, 0.45) 3px 4px, transparent 4px 6px, rgba(60, 30, 5, 0.35) 6px 7px, transparent 7px calc(100% - 7px), rgba(60, 30, 5, 0.35) calc(100% - 7px) calc(100% - 6px), transparent calc(100% - 6px) calc(100% - 4px), rgba(60, 30, 5, 0.45) calc(100% - 4px) calc(100% - 3px), transparent calc(100% - 3px) calc(100% - 1px), rgba(60, 30, 5, 0.55) calc(100% - 1px)),
     linear-gradient(180deg, rgba(20, 8, 0, 0.85) 0%, rgba(20, 8, 0, 0.25) 9%, rgba(255, 238, 205, 0.42) 22%, rgba(255, 238, 205, 0.12) 34%, rgba(20, 8, 0, 0) 48%, rgba(20, 8, 0, 0.2) 64%, rgba(20, 8, 0, 0.62) 84%, rgba(8, 3, 0, 0.92) 100%),
     linear-gradient(90deg, rgba(30, 12, 0, 0.55), transparent 5%, transparent 95%, rgba(30, 12, 0, 0.55)),
-    url("/tavern/parchment.svg");
+    url("/tavern/parchment.webp");
   background-size: auto, auto, auto, 500px 500px;
   box-shadow: 0 16px 12px -6px rgba(0, 0, 0, 0.8), 0 6px 4px -2px rgba(0, 0, 0, 0.6);
 }
@@ -1387,7 +1387,7 @@
   transform: translateZ(0.3px);
   background:
     linear-gradient(180deg, rgba(30, 14, 2, 0.55), rgba(30, 14, 2, 0.2) 40%, rgba(30, 14, 2, 0.05)),
-    url("/tavern/parchment.svg");
+    url("/tavern/parchment.webp");
   background-size: auto, 260px 260px;
 }
 .tv .tv-env-front {
@@ -1396,7 +1396,7 @@
   background:
     radial-gradient(ellipse 30% 40% at 85% 80%, rgba(80, 45, 10, 0.25), transparent 70%),
     linear-gradient(170deg, rgba(255, 245, 222, 0.3), rgba(70, 35, 5, 0.22)),
-    url("/tavern/parchment.svg");
+    url("/tavern/parchment.webp");
   background-size: auto, auto, 260px 260px;
   box-shadow: inset 0 0 0 0.6px rgba(60, 30, 5, 0.5), inset 0 0 10px rgba(80, 40, 5, 0.35);
 }
@@ -1430,13 +1430,13 @@
 }
 .tv .tv-flap3d .ff i {
   clip-path: polygon(0 0, 100% 0, 50% 100%);
-  background: linear-gradient(180deg, rgba(255, 245, 222, 0.38), rgba(80, 40, 5, 0.2)), url("/tavern/parchment.svg");
+  background: linear-gradient(180deg, rgba(255, 245, 222, 0.38), rgba(80, 40, 5, 0.2)), url("/tavern/parchment.webp");
   background-size: auto, 260px 260px;
 }
 .tv .tv-flap3d .fb {
   transform: rotateX(180deg);
   clip-path: polygon(0 100%, 100% 100%, 50% 0);
-  background: linear-gradient(0deg, rgba(40, 18, 2, 0.35), rgba(255, 240, 210, 0.1)), url("/tavern/parchment.svg");
+  background: linear-gradient(0deg, rgba(40, 18, 2, 0.35), rgba(255, 240, 210, 0.1)), url("/tavern/parchment.webp");
   background-size: auto, 260px 260px;
 }
 /* forro vermelho: recuado das bordas da aba, como num envelope forrado de verdade */
@@ -1456,7 +1456,7 @@
   height: 120px;
   padding: 9px 14px;
   transform: translateZ(0.7px) translateY(0);
-  background: linear-gradient(180deg, rgba(255, 250, 235, 0.45), rgba(0, 0, 0, 0.06) 70%, rgba(0, 0, 0, 0.2)), url("/tavern/parchment.svg");
+  background: linear-gradient(180deg, rgba(255, 250, 235, 0.45), rgba(0, 0, 0, 0.06) 70%, rgba(0, 0, 0, 0.2)), url("/tavern/parchment.webp");
   background-size: auto, 260px 260px;
   box-shadow: 0 0 0 0.5px rgba(60, 30, 5, 0.45), 0 2px 3px rgba(0, 0, 0, 0.35);
   transition: transform 0.3s cubic-bezier(0.5, 0, 0.75, 0.3);
@@ -1512,7 +1512,7 @@
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  background: url("/tavern/grime.svg");
+  background: url("/tavern/grime.webp");
   background-size: 300px 300px;
   opacity: 0.35;
   mix-blend-mode: multiply;
@@ -1613,7 +1613,7 @@
     radial-gradient(ellipse 60% 60% at 50% 40%, rgba(255, 150, 70, 0.14), transparent 75%),
     linear-gradient(180deg, rgba(0, 0, 0, 0.55), rgba(0, 0, 0, 0.1) 30%, rgba(0, 0, 0, 0.55)),
     repeating-linear-gradient(90deg, transparent 0 132px, rgba(0, 0, 0, 0.85) 132px 136px, rgba(255, 190, 120, 0.05) 136px 137px, transparent 137px 140px),
-    url("/tavern/wall.svg");
+    url("/tavern/wall.webp");
   background-size: auto, auto, auto, 800px 800px;
   background-color: #1a0f08;
 }
@@ -1622,9 +1622,9 @@
     radial-gradient(ellipse 55% 55% at 50% 48%, rgba(255, 170, 80, 0.2), rgba(255, 120, 40, 0.05) 60%, transparent 80%),
     linear-gradient(180deg, rgba(0, 0, 0, 0.45), rgba(0, 0, 0, 0) 30%, rgba(0, 0, 0, 0) 70%, rgba(0, 0, 0, 0.5)),
     url("/tavern/scratches.svg"),
-    url("/tavern/grime.svg"),
+    url("/tavern/grime.webp"),
     repeating-linear-gradient(90deg, transparent 0 222px, rgba(0, 0, 0, 0.92) 222px 228px, rgba(255, 200, 140, 0.07) 228px 229px, transparent 229px 230px),
-    url("/tavern/woodv.svg");
+    url("/tavern/woodv.webp");
   background-size: auto, auto, 900px 900px, 1000px 1000px, auto, 1100px 1100px;
   background-color: #2a170b;
 }
@@ -1704,7 +1704,7 @@
     radial-gradient(ellipse 22% 30% at 88% 82%, rgba(80, 45, 10, 0.28), transparent 70%),
     radial-gradient(ellipse 30% 20% at 10% 12%, rgba(80, 45, 10, 0.2), transparent 70%),
     linear-gradient(170deg, rgba(255, 245, 222, 0.3), rgba(70, 35, 5, 0.25)),
-    url("/tavern/parchment.svg");
+    url("/tavern/parchment.webp");
   background-size: auto, auto, auto, 520px 520px;
   box-shadow: inset 0 0 0 1px rgba(60, 30, 5, 0.5), inset 0 0 40px rgba(80, 40, 5, 0.45);
 }
@@ -1727,7 +1727,7 @@
   background:
     radial-gradient(ellipse 30% 40% at 30% 20%, rgba(80, 45, 10, 0.18), transparent 70%),
     linear-gradient(180deg, rgba(255, 245, 222, 0.36), rgba(80, 40, 5, 0.22)),
-    url("/tavern/parchment.svg");
+    url("/tavern/parchment.webp");
   background-size: auto, auto, 520px 520px;
 }
 .tv .tv-hand {
@@ -2009,7 +2009,7 @@
   background:
     linear-gradient(180deg, rgba(0, 0, 0, 0.35), rgba(0, 0, 0, 0) 20%, rgba(0, 0, 0, 0.55)),
     repeating-linear-gradient(90deg, transparent 0 92px, rgba(0, 0, 0, 0.8) 92px 95px, rgba(255, 190, 120, 0.05) 95px 96px, transparent 96px 98px),
-    url("/tavern/wall.svg");
+    url("/tavern/wall.webp");
   background-size: auto, auto, 700px 700px;
 }
 .tv-mobile .tv-mtable {
@@ -2019,9 +2019,9 @@
   background:
     radial-gradient(ellipse 80% 50% at 50% 30%, rgba(255, 170, 80, 0.14), transparent 75%),
     url("/tavern/scratches.svg"),
-    url("/tavern/grime.svg"),
+    url("/tavern/grime.webp"),
     repeating-linear-gradient(90deg, transparent 0 118px, rgba(0, 0, 0, 0.9) 118px 122px, rgba(255, 200, 140, 0.07) 122px 123px, transparent 123px 124px),
-    url("/tavern/woodv.svg");
+    url("/tavern/woodv.webp");
   background-size: auto, 700px 700px, 800px 800px, auto, 700px 700px;
 }
 .tv-mobile .tv-mtop {
@@ -2038,7 +2038,7 @@
   right: 0;
   bottom: -6px;
   height: 12px;
-  background: linear-gradient(180deg, rgba(255, 200, 140, 0.25) 0, rgba(0, 0, 0, 0) 4px, rgba(0, 0, 0, 0.6) 100%), url("/tavern/wood.svg");
+  background: linear-gradient(180deg, rgba(255, 200, 140, 0.25) 0, rgba(0, 0, 0, 0) 4px, rgba(0, 0, 0, 0.6) 100%), url("/tavern/wood.webp");
   background-size: auto, 600px 600px;
   border-radius: 0 0 6px 6px;
 }
@@ -2596,9 +2596,9 @@
   background:
     radial-gradient(ellipse 22% 26% at 50% 52%, rgba(255, 180, 100, 0.22), transparent 70%),
     url("/tavern/scratches.svg"),
-    url("/tavern/grime.svg"),
+    url("/tavern/grime.webp"),
     repeating-linear-gradient(90deg, transparent 0 222px, rgba(0, 0, 0, 0.92) 222px 228px, rgba(255, 200, 140, 0.07) 228px 229px, transparent 229px 230px),
-    url("/tavern/woodv.svg");
+    url("/tavern/woodv.webp");
   background-size: auto, 900px 900px, 1000px 1000px, auto, 1100px 1100px;
   background-color: #2a170b;
   -webkit-mask-image: radial-gradient(ellipse 34% 40% at 50% 52%, #000 45%, transparent 100%);
@@ -2649,7 +2649,7 @@
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  background: url("/tavern/grime.svg");
+  background: url("/tavern/grime.webp");
   background-size: 300px 300px;
   opacity: 0.3;
   mix-blend-mode: multiply;
@@ -2711,9 +2711,9 @@
   background:
     radial-gradient(ellipse 70% 55% at 50% 35%, rgba(255, 170, 80, 0.16), transparent 75%),
     url("/tavern/scratches.svg"),
-    url("/tavern/grime.svg"),
+    url("/tavern/grime.webp"),
     repeating-linear-gradient(90deg, transparent 0 118px, rgba(0, 0, 0, 0.9) 118px 122px, rgba(255, 200, 140, 0.07) 122px 123px, transparent 123px 124px),
-    url("/tavern/woodv.svg");
+    url("/tavern/woodv.webp");
   background-size: auto, 700px 700px, 800px 800px, auto, 700px 700px;
 }
 .tv-ls .tv-ls-scroll {
@@ -3104,4 +3104,96 @@
 }
 .tv-wr .tv-modal {
   z-index: 1;
+}
+
+/* ---------- peças assadas (imagens prontas de npm run assar) ---------- */
+.tv-baked {
+  position: absolute;
+  display: block;
+  max-width: none;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+.tv-img {
+  display: block;
+  max-width: none;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+/* poeira do celular: ladrilhos prontos subindo devagar (só transform/opacity, nada redesenhado);
+   a máscara deixa os ciscos mais visíveis no cone de luz do lampião */
+.tv .tv-dust.lite {
+  overflow: hidden;
+  -webkit-mask-image: radial-gradient(ellipse 60% 75% at 44% 30%, #000 0%, rgba(0, 0, 0, 0.45) 55%, rgba(0, 0, 0, 0.15) 100%);
+  mask-image: radial-gradient(ellipse 60% 75% at 44% 30%, #000 0%, rgba(0, 0, 0, 0.45) 55%, rgba(0, 0, 0, 0.15) 100%);
+}
+.tv .tv-dust.lite i {
+  position: absolute;
+  left: -40px;
+  right: -40px;
+  top: 0;
+  height: calc(100% + 400px);
+  background: url("/tavern/m/dust-small.webp") 0 0 / 400px 400px repeat;
+  will-change: transform;
+  animation: tv-dust-up 70s linear infinite, tv-dust-tw 5.3s ease-in-out infinite alternate;
+}
+.tv .tv-dust.lite i.big {
+  background-image: url("/tavern/m/dust-big.webp");
+  background-position: 170px 90px;
+  animation: tv-dust-up2 44s linear infinite, tv-dust-tw 7.9s ease-in-out -3s infinite alternate;
+}
+@keyframes tv-dust-up {
+  from { transform: translate3d(0, 0, 0); }
+  50% { transform: translate3d(14px, -200px, 0); }
+  to { transform: translate3d(0, -400px, 0); }
+}
+@keyframes tv-dust-up2 {
+  from { transform: translate3d(0, 0, 0); }
+  50% { transform: translate3d(-22px, -200px, 0); }
+  to { transform: translate3d(0, -400px, 0); }
+}
+@keyframes tv-dust-tw {
+  from { opacity: 0.7; }
+  to { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tv .tv-dust.lite i { animation-duration: 140s, 5.3s; }
+  .tv .tv-dust.lite i.big { animation-duration: 88s, 7.9s; }
+}
+
+/* celular: tinta e giz sem filtro SVG (recalculado a cada mudança); o desgaste vem de uma máscara pronta */
+@media (max-width: 899px), (max-aspect-ratio: 11/10) {
+  .tv .tv-chalk {
+    filter: none;
+    -webkit-mask: url("/tavern/chalkmask.webp") 0 0 / 160px 160px;
+    mask: url("/tavern/chalkmask.webp") 0 0 / 160px 160px;
+  }
+  .tv .tv-poster .ink,
+  .tv .tv-codestamp {
+    filter: none;
+    -webkit-mask: url("/tavern/inkmask.webp") 0 0 / 256px 256px;
+    mask: url("/tavern/inkmask.webp") 0 0 / 256px 256px;
+  }
+}
+/* objetos da mesa do celular, já desenhados (as áreas de toque ficam no plano 3D por cima) */
+.tv-mobile .tv-mtableart {
+  position: absolute;
+  left: 50%;
+  pointer-events: none;
+}
+.tv-mobile .tv-mtableart .tv-baked {
+  transition: opacity 0.3s ease, transform 0.35s cubic-bezier(0.3, 0, 0.6, 1);
+}
+.tv-mobile .tv-mtableart .tv-baked.gone {
+  opacity: 0;
+  transform: translateY(-26px);
+}
+.tv .tv-throw-rec {
+  position: absolute;
+  display: block;
+  max-width: none;
+  pointer-events: none;
 }

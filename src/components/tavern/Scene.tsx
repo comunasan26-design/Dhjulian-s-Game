@@ -6,8 +6,10 @@ import { createPortal } from "react-dom";
 import { engine } from "@/lib/audio/sound";
 import { PLACEMENT_GAMES } from "@/lib/rating";
 import type { LeaderRow } from "../ranked/Leaderboard";
+import { AnimImg } from "./AnimImg";
 import { CardBack, Coin, Die, Icon, PosterEmblem, ScrollKnob, Sinete, Torn, WaxSeal } from "./Art";
 import { hashSeed, metalForRank } from "./art";
+import { baked } from "./baked";
 import { FILL_MS, useHot, useSoundOn, useThrottledSfx, type Me, type RoomRow, type useRankedQueue } from "./hooks";
 
 type Ranked = ReturnType<typeof useRankedQueue>;
@@ -362,7 +364,7 @@ export function ResumeStrip({ rooms, onOpen }: { rooms: RoomRow[]; onOpen: (code
   return (
     <div className="tv-drop">
       <Torn amp={4} seed={3} className="tv-resume tv-parch nofold">
-        <WaxSeal size={56} icon="tv-i-cards" seed={5} />
+        <WaxSeal size={56} icon="tv-i-cards" seed={5} baked="seal-resume" />
         <div className="txt">
           {r.status === "PLAYING" ? (
             <>
@@ -559,9 +561,9 @@ export function RankedSheet({ me, rq, mobile = false }: { me: Me | null; rq: Ran
             title={rq.searching ? undefined : "Procurar partida ranqueada"}
           >
             {marked ? (
-              <WaxSeal key="m" className={fresh ? "fresh" : ""} size={mobile ? 118 : 142} icon="tv-i-swords" text="RANQUEADA · DHJULIAN'S GAME ·" ribbon seed={11} />
+              <WaxSeal key="m" className={fresh ? "fresh" : ""} size={mobile ? 118 : 142} icon="tv-i-swords" text="RANQUEADA · DHJULIAN'S GAME ·" ribbon seed={11} baked="seal-ranked" />
             ) : (
-              <WaxSeal key="p" size={mobile ? 118 : 142} ribbon plain seed={11} />
+              <WaxSeal key="p" size={mobile ? 118 : 142} ribbon plain seed={11} baked="seal-ranked-plain" />
             )}
             {fresh && (
               <span className="tv-rfx" aria-hidden>
@@ -671,6 +673,55 @@ export function HeroesScroll({ rows, me, username, limit }: { rows: LeaderRow[] 
 
 // ------------------------------------------------------------------ objetos da mesa
 
+interface ObjProps {
+  at?: [number, number];
+  /** celular: só a área de toque; o desenho vem pronto (TableArt) */
+  lite?: boolean;
+  /** classes extras (usado ao gravar as animações em /dev/assar) */
+  extraClass?: string;
+}
+
+/** Folga da foto dos objetos do celular em volta da faixa da mesa (500 x 210). */
+export const TABLE_PAD = 60;
+export const TABLE_W = 500;
+export const TABLE_H = 210;
+export type TableObj = "deck" | "env" | "dice";
+const TABLE_OBJS: TableObj[] = ["deck", "env", "dice"];
+
+/**
+ * Objetos da mesa no celular, já desenhados (npm run assar): baralho, carta e dados parados são imagens, e o
+ * toque toca a animação gravada (o baralho dá as cartas, a carta abre). Os dados só saem da mesa: o
+ * lançamento aparece de perto (DiceThrow). As áreas de toque continuam nos objetos 3D, sem desenho.
+ */
+export function TableArt({ scale, playing }: { scale: number; playing: TableObj | null }) {
+  const W = TABLE_W + 2 * TABLE_PAD, H = TABLE_H + 2 * TABLE_PAD;
+  const box = { left: 0, top: 0, width: W, height: H };
+  return (
+    <div className="tv-mtableart" style={{ width: W, height: H, marginLeft: -W / 2, top: -TABLE_PAD, transform: `scale(${scale})`, transformOrigin: `${W / 2}px ${TABLE_PAD}px` }} aria-hidden>
+      {TABLE_OBJS.map((o) =>
+        playing === o && o !== "dice" ? (
+          <TapArt key={o} obj={o} box={box} />
+        ) : (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img key={o} className={`tv-baked ${playing === o ? "gone" : ""}`} src={baked(`obj-${o}`)} alt="" draggable={false} decoding="async" style={box} />
+        ),
+      )}
+    </div>
+  );
+}
+
+/** O objeto parado fica até a animação aparecer (sem piscar enquanto ela carrega). */
+function TapArt({ obj, box }: { obj: TableObj; box: CSSProperties }) {
+  const [on, setOn] = useState(false);
+  return (
+    <>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      {!on && <img className="tv-baked" src={baked(`obj-${obj}`)} alt="" draggable={false} style={box} />}
+      <AnimImg src={baked(`${obj}-tap`)} className="tv-baked" style={box} fallbackMs={60000} onStart={() => setOn(true)} />
+    </>
+  );
+}
+
 const onKey = (go: (el: HTMLElement) => void) => (e: KeyboardEvent<HTMLElement>) => {
   if (e.key === "Enter" || e.key === " ") {
     e.preventDefault();
@@ -682,7 +733,7 @@ const onKey = (go: (el: HTMLElement) => void) => (e: KeyboardEvent<HTMLElement>)
  * Baralho: em destaque as cartas de cima abrem em leque; ao clicar, "dá as cartas" (criar mesa).
  * O destaque é controlado por useHot: a área de toque é fixa e as peças que se mexem não "roubam" o mouse.
  */
-export function DeckObj({ onCreate, at = [686, 376] }: { onCreate: (el: HTMLElement) => void; at?: [number, number] }) {
+export function DeckObj({ onCreate, at = [686, 376], lite = false, extraClass = "" }: ObjProps & { onCreate: (el: HTMLElement) => void }) {
   const [dealing, setDealing] = useState(false);
   const sfx = useThrottledSfx();
   const { hot, props } = useHot<HTMLDivElement>({ minMs: 1000, onStart: () => sfx("cardFan") });
@@ -700,13 +751,21 @@ export function DeckObj({ onCreate, at = [686, 376] }: { onCreate: (el: HTMLElem
       tabIndex={0}
       aria-label="Criar uma mesa"
       title="Criar uma mesa"
-      className={`tv-obj tv-deckobj ${hot ? "hot" : ""} ${dealing ? "dealing" : ""}`}
+      className={`tv-obj tv-deckobj ${hot ? "hot" : ""} ${dealing ? "dealing" : ""} ${extraClass}`}
       style={{ left: at[0], top: at[1], width: 120, height: 168 }}
       onFocus={() => sfx("cardFan")}
       onClick={(e) => go(e.currentTarget)}
       onKeyDown={onKey(go)}
     >
       <i className="hit" />
+      {!lite && <DeckArt />}
+    </div>
+  );
+}
+
+function DeckArt() {
+  return (
+    <>
       <i className="tv-glow" style={{ left: -76, top: -46 }} />
       <i className="tv-shadow3d sh" />
       <div className="tv-box tv-deck" style={css({ left: 0, top: 0, "--w": "120px", "--l": "168px", "--h": "30px", transform: "rotateZ(-9deg)" })}>
@@ -726,7 +785,7 @@ export function DeckObj({ onCreate, at = [686, 376] }: { onCreate: (el: HTMLElem
           </div>
         ))}
       </div>
-    </div>
+    </>
   );
 }
 
@@ -735,7 +794,7 @@ export function DeckObj({ onCreate, at = [686, 376] }: { onCreate: (el: HTMLElem
  * ao clicar, abre a carta de perto (entrar com código).
  * Camadas, de baixo para cima: fundo interno, folha, bolso da frente, aba (que passa para baixo da folha ao abrir).
  */
-export function EnvelopeObj({ onOpen, at = [916, 420] }: { onOpen: (el: HTMLElement) => void; at?: [number, number] }) {
+export function EnvelopeObj({ onOpen, at = [916, 420], lite = false, extraClass = "" }: ObjProps & { onOpen: (el: HTMLElement) => void }) {
   const [opening, setOpening] = useState(false);
   const sfx = useThrottledSfx();
   const { hot, props } = useHot<HTMLDivElement>({ minMs: 900, onStart: () => sfx("paper") });
@@ -753,13 +812,21 @@ export function EnvelopeObj({ onOpen, at = [916, 420] }: { onOpen: (el: HTMLElem
       tabIndex={0}
       aria-label="Entrar numa mesa com o código"
       title="Entrar com código"
-      className={`tv-obj tv-envobj ${hot ? "hot" : ""} ${opening ? "opening" : ""}`}
+      className={`tv-obj tv-envobj ${hot ? "hot" : ""} ${opening ? "opening" : ""} ${extraClass}`}
       style={{ left: at[0], top: at[1], width: 190, height: 126 }}
       onFocus={() => sfx("paper")}
       onClick={(e) => go(e.currentTarget)}
       onKeyDown={onKey(go)}
     >
       <i className="hit" />
+      {!lite && <EnvelopeArt />}
+    </div>
+  );
+}
+
+function EnvelopeArt() {
+  return (
+    <>
       <i className="tv-glow" style={{ left: -46, top: -70 }} />
       <i className="tv-shadow3d sh" />
       <div className="tv-env3d">
@@ -793,12 +860,12 @@ export function EnvelopeObj({ onOpen, at = [916, 420] }: { onOpen: (el: HTMLElem
           </div>
         </div>
       </div>
-    </div>
+    </>
   );
 }
 
 /** Dois dados de osso: em destaque um pula e o outro gira; ao clicar, são lançados de perto (partida contra bots). */
-export function DiceObj({ onPlay, at = [1186, 444] }: { onPlay: (el: HTMLElement) => void; at?: [number, number] }) {
+export function DiceObj({ onPlay, at = [1186, 444], lite = false, extraClass = "" }: ObjProps & { onPlay: (el: HTMLElement) => void }) {
   const [rolling, setRolling] = useState(false);
   const sfx = useThrottledSfx(1400);
   // o pulo dura 1,5 s em laço; ao sair, espera o dado assentar em vez de voltar de repente
@@ -834,18 +901,22 @@ export function DiceObj({ onPlay, at = [1186, 444] }: { onPlay: (el: HTMLElement
       tabIndex={0}
       aria-label="Jogar contra bots"
       title="Jogar contra bots"
-      className={`tv-obj tv-diceobj ${tossing ? "hot" : ""} ${rolling ? "rolling" : ""}`}
+      className={`tv-obj tv-diceobj ${tossing ? "hot" : ""} ${rolling ? "rolling" : ""} ${extraClass}`}
       style={{ left: at[0], top: at[1], width: 132, height: 92 }}
       onFocus={() => sfx("boneDice")}
       onClick={(e) => go(e.currentTarget)}
       onKeyDown={onKey(go)}
     >
       <i className="hit" />
-      <i className="tv-glow" style={{ left: -66, top: -74 }} />
-      <i className="tv-shadow3d sh1" />
-      <i className="tv-shadow3d sh2" />
-      <Die pips={[5, 3, 2, 1, 6]} className="d1" style={size} />
-      <Die pips={[3, 2, 6, 4, 1]} className="d2" style={size} />
+      {!lite && (
+        <>
+          <i className="tv-glow" style={{ left: -66, top: -74 }} />
+          <i className="tv-shadow3d sh1" />
+          <i className="tv-shadow3d sh2" />
+          <Die pips={[5, 3, 2, 1, 6]} className="d1" style={size} />
+          <Die pips={[3, 2, 6, 4, 1]} className="d2" style={size} />
+        </>
+      )}
     </div>
   );
 }
