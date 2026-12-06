@@ -397,6 +397,27 @@
   border-radius: 50%;
   border: 1.5px solid rgba(40, 20, 0, 0.5);
 }
+/* retrato + nome: abre o perfil */
+.tv .tv-pme {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  text-align: left;
+  border-radius: 8px;
+}
+.tv .tv-pme .tv-pname,
+.tv .tv-pme .tv-prating {
+  display: block;
+}
+.tv .tv-pme .tv-avatar {
+  transition: filter 0.15s;
+}
+.tv .tv-pme:hover .tv-avatar {
+  filter: brightness(1.12);
+}
+.tv .tv-pme:hover .tv-pname {
+  color: #f6dfae;
+}
 .tv .tv-pname {
   max-width: 180px;
   overflow: hidden;
@@ -2342,7 +2363,7 @@
    Transições entre menus
    ===================================================================== */
 
-/* cortina: clareia ao entrar no lobby e escurece antes de trocar de página */
+/* cortina: escurece antes de trocar de página (a entrada fica com o véu de carregamento, src/components/PageVeil.tsx) */
 .tv .tv-curtain {
   position: absolute;
   inset: 0;
@@ -2352,16 +2373,9 @@
   pointer-events: none;
   transition: opacity 0.42s ease;
 }
-.tv .tv-curtain.open {
-  animation: tv-uncover 1.1s ease 0.05s both;
-}
 .tv .tv-curtain.close {
   opacity: 1;
   pointer-events: auto;
-}
-@keyframes tv-uncover {
-  from { opacity: 1; }
-  to { opacity: 0; }
 }
 
 /* janelas: entram por cima da câmera aproximada e saem enquanto ela volta */

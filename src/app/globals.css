@@ -385,3 +385,61 @@ body.card-dragging .drop-zone.drop-over {
   .combat-flash { animation-duration: 0.3s; }
   .combat-box { animation-duration: 0.3s; }
 }
+
+/* ===================================================================
+   Véu de carregamento (src/components/PageVeil.tsx): a página aparece de uma vez
+   =================================================================== */
+.ld-veil {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483000;
+  display: grid;
+  place-items: center;
+  background: #070402;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition:
+    opacity 0.3s ease,
+    visibility 0s linear 0.3s;
+}
+.ld-veil.on {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transition:
+    opacity 0.14s ease,
+    visibility 0s;
+  /* trava de segurança: se nada abrir o véu (erro de script), ele some sozinho */
+  animation: ld-failsafe 0.3s ease 9s forwards;
+}
+@keyframes ld-failsafe {
+  to {
+    opacity: 0;
+    visibility: hidden;
+  }
+}
+/* o anel só aparece se a espera passar de meio segundo */
+.ld-veil .ld-spin {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 2px solid rgba(201, 160, 90, 0.18);
+  border-top-color: #c9a05a;
+  opacity: 0;
+}
+.ld-veil.on .ld-spin {
+  animation:
+    ld-show 0.3s ease 0.5s forwards,
+    ld-turn 0.9s linear infinite;
+}
+@keyframes ld-show {
+  to {
+    opacity: 1;
+  }
+}
+@keyframes ld-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}

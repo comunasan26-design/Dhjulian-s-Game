@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { CardArtDefs } from "@/components/art/CardArt";
 import { DragGhost } from "@/components/art/drag";
 import { CardZoomHost } from "@/components/art/zoom";
+import { PageVeil } from "@/components/PageVeil";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -23,6 +24,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         {children}
         <CardZoomHost />
         <DragGhost />
+        <PageVeil />
       </body>
     </html>
   );

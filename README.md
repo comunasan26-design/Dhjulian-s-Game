@@ -75,6 +75,25 @@ voltar para um banco externo (PostgreSQL).
   humanos. Toda partida conta, com qualquer número de bots (ganhar de um bot vale conforme o rating do nível dele; duelos contra bots valem metade). Os duelos humano x bot ficam
   guardados em `RankedMatch.results` para recalibrar a tabela.
 
+## Perfil e personagem 3D
+
+- **/perfil** (clique no retrato/nome no lobby): o nome é fixo; dá para trocar a senha (pede a atual e encerra as outras
+  sessões abertas) e ver as colocações das últimas partidas, ranqueadas (com a variação de rating) e mesas comuns.
+- **Personagem** (só no PC): “Personalizar personagem” abre o editor 3D (three.js, carregado só quando abre). As escolhas
+  ficam em 15 bytes no banco (`User.avatar`, formato em `src/lib/avatar.ts`): sexo, altura (60–310 cm), cor e tamanho
+  do cabelo, olhos (pálpebra dupla/monólidos), cor da íris (RGB), orelhas (normais/élficas), braços (masculino) e busto,
+  quadril, cintura e coxas (feminino).
+- **Modelo**: corpo, roupa colante, olhos, cílios e os “targets” de forma vêm do [MakeHuman](https://github.com/makehumancommunity/makehuman)
+  (licença CC0). `npm run personagem` baixa esses arquivos (numa versão fixa do repositório), recorta a roupa (túnica,
+  calça, botas, cinto), gera os cabelos e grava tudo em `public/personagem/corpo.bin` e `cabelo.bin`. No navegador os
+  controles só somam os targets (instantâneo). São de ~27 mil a ~30 mil triângulos, conforme o cabelo.
+
+## Carregamento das páginas
+
+Um véu escuro (`src/components/PageVeil.tsx`) cobre a tela no primeiro carregamento e em cada troca de página
+(`src/instrumentation-client.ts`) e só some quando as fontes, as imagens visíveis e os dados da página chegaram
+(as páginas seguram o véu com `useVeilHold`). Há limite de tempo (4 s na primeira carga, 2,5 s nas trocas).
+
 ## Como funciona
 
 ```
