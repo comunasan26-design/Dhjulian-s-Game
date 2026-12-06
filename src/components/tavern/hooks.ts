@@ -196,3 +196,92 @@ export function useThrottledSfx(gap = 700) {
     [gap],
   );
 }
+
+/**
+ * Destaque dos objetos da mesa (baralho, carta, dados).
+ * - Mouse: liga ao entrar na área (fixa) do objeto e, ao sair, segura pelo menos `minMs` desde que ligou,
+ *   para a animação aparecer inteira numa passada rápida. Com `cycle`, só desliga no fim de um ciclo
+ *   da animação em laço (perto do repouso), sem "pular" de volta.
+ * - Toque: liga ao encostar o dedo (ou num toque rápido) e fica até tocar em outro lugar, como o :hover
+ *   do celular; se o dedo começar a rolar a tela, desliga.
+ */
+export function useHot<T extends HTMLElement>({ minMs = 650, cycle = 0, onStart }: { minMs?: number; cycle?: number; onStart?: () => void } = {}) {
+  const ref = useRef<T>(null);
+  const [hot, setHot] = useState(false);
+  const st = useRef({ on: false, since: 0, off: undefined as ReturnType<typeof setTimeout> | undefined, touch: undefined as ReturnType<typeof setTimeout> | undefined });
+  const startCb = useRef(onStart);
+  useEffect(() => {
+    startCb.current = onStart;
+  }, [onStart]);
+
+  const start = useCallback(() => {
+    const s = st.current;
+    clearTimeout(s.off);
+    if (s.on) return;
+    s.on = true;
+    s.since = performance.now();
+    setHot(true);
+    startCb.current?.();
+  }, []);
+  const stop = useCallback(
+    (now = false) => {
+      const s = st.current;
+      clearTimeout(s.off);
+      if (!s.on) return;
+      const el = performance.now() - s.since;
+      let wait = now ? 0 : Math.max(0, minMs - el);
+      if (cycle && !now) {
+        const ph = (el % cycle) / cycle;
+        if (ph < 0.8) wait = Math.max(wait, (0.8 - ph) * cycle);
+      }
+      s.off = setTimeout(() => {
+        s.on = false;
+        setHot(false);
+      }, wait);
+    },
+    [minMs, cycle],
+  );
+
+  // no toque, o destaque fica até encostar em outro lugar
+  useEffect(() => {
+    if (!hot) return;
+    const away = (e: PointerEvent) => {
+      if (e.pointerType !== "mouse" && !ref.current?.contains(e.target as Node)) stop();
+    };
+    document.addEventListener("pointerdown", away, true);
+    return () => document.removeEventListener("pointerdown", away, true);
+  }, [hot, stop]);
+  useEffect(() => {
+    const s = st.current;
+    return () => {
+      clearTimeout(s.off);
+      clearTimeout(s.touch);
+    };
+  }, []);
+
+  const isMouse = (e: React.PointerEvent) => e.pointerType === "mouse" || e.pointerType === "pen";
+  const props = {
+    ref,
+    onPointerEnter: (e: React.PointerEvent) => isMouse(e) && start(),
+    onPointerLeave: (e: React.PointerEvent) => isMouse(e) && stop(),
+    onPointerDown: (e: React.PointerEvent) => {
+      if (isMouse(e)) return;
+      clearTimeout(st.current.touch);
+      st.current.touch = setTimeout(start, 90);
+    },
+    onPointerUp: (e: React.PointerEvent) => {
+      const s = st.current;
+      if (isMouse(e) || s.touch === undefined) return;
+      clearTimeout(s.touch);
+      s.touch = undefined;
+      start();
+    },
+    onPointerCancel: (e: React.PointerEvent) => {
+      if (isMouse(e)) return;
+      clearTimeout(st.current.touch);
+      st.current.touch = undefined;
+      stop(true);
+    },
+  };
+  return { hot, props, stop };
+}
