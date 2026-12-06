@@ -110,7 +110,7 @@ src/
   habilidades que vira um combate (o deles, ou o de quem eles querem derrubar), guardando o resto para depois. Procuram
   encrenca quando um combo garante a vitória com folga contra o que os outros podem jogar, avaliam a montagem de
   raça/classe/itens como um todo (Bárbaro sem armadura, Monge sem armas…), vendem o que não usam para subir de nível,
-  usam a mão que iria para a Caridade e gastam tudo para impedir que alguém chegue ao nível máximo. Pesam o risco de
+  usam as cartas acima do limite da mão antes de descartá-las e gastam tudo para impedir que alguém chegue ao nível máximo. Pesam o risco de
   fugir (Coisas Ruins), aliam-se a outros bots contra humanos e contra o líder e propõem trocas por itens exclusivos da
   sua raça/classe. Nas salas online, o servidor faz os bots agirem pelo mesmo stream de eventos (um passo a cada
   ~0,9 s); no modo local, o navegador.

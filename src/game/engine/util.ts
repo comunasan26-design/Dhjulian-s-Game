@@ -359,6 +359,11 @@ export function loseLevels(
   return lost;
 }
 
+/** Ouro de vendas guardado nesta rodada (zera quando a rodada acaba). */
+export function saleGoldOf(state: GameState, p: PlayerState): number {
+  return p.saleGold && p.saleGold.round === state.round ? p.saleGold.gold : 0;
+}
+
 export function lostLevelThisRound(state: GameState, p: PlayerState): boolean {
   return p.lostRound === state.round && p.lostRoundAmount > 0;
 }

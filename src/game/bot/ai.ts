@@ -13,7 +13,7 @@ import { type Ctx, type GameState, GameError, type PlayerState, type Prompt } fr
 import { freeTreasures, rewardTreasures } from "../engine/core";
 import { combatHas, hasCurseFx } from "../engine/fx";
 import { computeCombat, equipCheck, fleeInfo, handLimit, playerPower, playerSide, slotOf } from "../engine/stats";
-import { hasPassive, isCurrent, passiveFx } from "../engine/util";
+import { hasPassive, isCurrent, passiveFx, saleGoldOf } from "../engine/util";
 
 export const BOT_DELAY_MS = 900;
 
@@ -1277,7 +1277,7 @@ function sellIdea(state: GameState, me: PlayerState): Action | null {
   });
   junk.sort((a, b) => itemDefOf(state, b)!.price - itemDefOf(state, a)!.price);
   const mult = [...me.carried, ...me.equipped].reduce((a, id) => Math.max(a, fxVal(state, id, "vendaMultiplicador") || 1), 1);
-  let gold = 0;
+  let gold = saleGoldOf(state, me);
   const pick: string[] = [];
   for (const id of junk) {
     pick.push(id);
@@ -1361,7 +1361,16 @@ function ambushIdea(state: GameState, me: PlayerState): Action | null {
   return target ? { type: "PLAY_WANDERING", cardId: wandering, monsterCardId: monster, targetId: target.id } : null;
 }
 
-/** Fim do turno com mão acima do limite: usa o que iria para a Caridade em vez de dar para alguém. */
+/** Encerra o turno; com a mão acima do limite, descarta antes a carta que menos vale. */
+function endTurn(state: GameState, me: PlayerState): Action {
+  if (me.hand.length > handLimit(state, me)) {
+    const [c] = cheapest(state, me, 1) ?? [];
+    if (c) return { type: "DISCARD", cardId: c };
+  }
+  return { type: "END_TURN" };
+}
+
+/** Fim do turno com mão acima do limite: usa as cartas que sobrariam antes de ter que descartá-las. */
 function overflowIdea(state: GameState, me: PlayerState, ctx: Ctx): Action | null {
   const excess = me.hand.length - handLimit(state, me);
   if (excess <= 0) return null;
@@ -1373,15 +1382,13 @@ function overflowIdea(state: GameState, me: PlayerState, ctx: Ctx): Action | nul
     const a: Action = { type: "PLACE", cardId: item };
     if (simulate(state, me.id, a, ctx)) return a;
   }
-  // maldições e cartas soltas: qualquer uso que não piore muito vale mais que doar
-  const lowest = Math.min(...state.players.map((x) => x.level));
-  const losing = me.level === lowest ? 1 : 0.6; // se eu for o mais baixo, a carta só é descartada
+  // maldições e cartas soltas: qualquer uso que não piore mais do que descartar a carta
   const cheapestLoss = cheapest(state, me, excess)?.reduce((a, id) => a + cardValue(state, id, me), 0) ?? 0;
   const fromHand = manageCandidates(state, me, true).filter((a) => {
     const id = "cardId" in a ? a.cardId : a.type === "SOCKET_RUNE" ? a.runeId : null;
     return !!id && me.hand.includes(id);
   });
-  const use = bestOf(state, me.id, fromHand, ctx, -cheapestLoss * losing);
+  const use = bestOf(state, me.id, fromHand, ctx, -cheapestLoss);
   return use ? use.action : null;
 }
 
@@ -1438,7 +1445,7 @@ function decideOwnTurn(state: GameState, me: PlayerState, ctx: Ctx): Action | nu
     if (over) return over;
     const trade = tradeIdea(state, me);
     if (trade) return trade;
-    return { type: "END_TURN" };
+    return endTurn(state, me);
   }
   return null;
 }
@@ -1467,7 +1474,7 @@ function lazyAction(state: GameState, me: PlayerState): Action | null | undefine
   if (!isCurrent(state, me.id) || state.reward || state.prompts.some((p) => p.blocking) || state.turn.ending) return undefined;
   if (state.turnPhase === "KICK") return { type: "KICK_DOOR" };
   if (state.turnPhase === "AFTER_DOOR") return { type: "LOOT_ROOM" };
-  if (state.turnPhase === "END") return { type: "END_TURN" };
+  if (state.turnPhase === "END") return endTurn(state, me);
   return undefined;
 }
 
@@ -1573,7 +1580,7 @@ function fallbackAction(state: GameState, botId: string): Action | null {
   if (!isCurrent(state, botId)) return null;
   if (state.turnPhase === "KICK") return { type: "KICK_DOOR" };
   if (state.turnPhase === "AFTER_DOOR") return { type: "LOOT_ROOM" };
-  if (state.turnPhase === "END") return { type: "END_TURN" };
+  if (state.turnPhase === "END") return endTurn(state, P(state, botId));
   return null;
 }
 

@@ -13,7 +13,7 @@ import {
   runeSockets,
 } from "./stats";
 import { fxOf } from "../catalog";
-import { classesOf, identityCards, maxClasses, player, raceOf } from "./util";
+import { classesOf, identityCards, maxClasses, player, raceOf, saleGoldOf } from "./util";
 
 export interface PlayerView {
   id: string;
@@ -31,6 +31,8 @@ export interface PlayerView {
   curses: (ActiveCurse & { name: string })[];
   pendingCombatCurses: string[];
   streak: number;
+  /** Ouro de vendas guardado nesta rodada (0 quando não há). */
+  saleGold: number;
   needsNewHand: boolean;
   hibernating: boolean;
   ready: boolean;
@@ -128,6 +130,7 @@ export function viewFor(state: GameState, me: string, now: number, online: Set<s
       curses: p.curses.map((c) => ({ ...c, name: curseName(state, c) })),
       pendingCombatCurses: p.pendingCombatCurses.map((c) => c.cardId),
       streak: p.streak,
+      saleGold: saleGoldOf(state, p),
       needsNewHand: p.needsNewHand,
       hibernating: p.hibernating,
       ready: p.ready,

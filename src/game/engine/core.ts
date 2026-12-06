@@ -282,21 +282,23 @@ export function advanceTurn(state: GameState, ctx: Ctx, depth = 0) {
 
 /** Encerrar turno com Caridade. */
 export function requestEndTurn(state: GameState, ctx: Ctx, p: PlayerState, auto = false) {
-  const excess = p.hand.length - handLimit(state, p);
+  const limit = handLimit(state, p);
+  const excess = p.hand.length - limit;
   if (excess > 0) {
-    if (auto) {
-      const chosen = shuffle([...p.hand], ctx).slice(0, excess);
-      doCharity(state, ctx, p, chosen);
-      advanceTurn(state, ctx);
-      return;
+    if (!auto) {
+      fail(
+        `Sua mão tem ${p.hand.length} cartas e o limite é ${limit}: descarte, coloque na mesa ou venda ${excess} carta(s) antes de passar o turno.`,
+      );
     }
-    state.turn.ending = true;
-    createPrompt(state, ctx, "charity", p.id, { count: excess }, { blocking: false });
-    return;
+    // turno encerrado à força (ausente): descarta o excesso ao acaso
+    const chosen = shuffle([...p.hand], ctx).slice(0, excess);
+    for (const c of chosen) discardFromPlayer(state, p, c);
+    log(state, ctx, `${p.name} passou do limite da mão e descartou ${excess} carta(s).`);
   }
   advanceTurn(state, ctx);
 }
 
+/** Caridade antiga: só usada para terminar partidas salvas antes da regra sair. */
 export function doCharity(state: GameState, ctx: Ctx, p: PlayerState, cards: string[]) {
   const minLevel = Math.min(...state.players.map((x) => x.level));
   const lowest = state.players.filter((x) => x.level === minLevel);
@@ -333,7 +335,9 @@ export function createPrompt(
         ? TIMERS.loot
         : kind === "trade"
           ? TIMERS.trade
-          : TIMERS.prompt);
+          : kind === "distribute" || kind === "bardo"
+            ? TIMERS.distribute
+            : TIMERS.prompt);
   const pr: Prompt = {
     id: uid(state, "p"),
     kind,
@@ -612,8 +616,9 @@ export function resolveVictory(state: GameState, ctx: Ctx) {
     `🏅 ${fighter.name}${helper ? ` e ${helper.name}` : ""} derrotaram ${beaten.map((m) => nameOf(state, m.cardId)).join(" + ")}!`,
     "combat",
   );
-  const bardo = hasPassive(state, fighter, "tesouroExtraEscolhe");
-  if (bardo) treasures += 1;
+  const bardoFx = passiveFx(state, fighter, "tesouroExtraEscolhe")[0];
+  const bardo = !!bardoFx;
+  if (bardoFx) treasures += scaled(bardoFx, "extras", fighter.level, 1);
 
   for (const cu of [...fighter.curses]) {
     const fx = findFx(cu.defId, "monstrosGanham");
@@ -630,7 +635,7 @@ export function resolveVictory(state: GameState, ctx: Ctx) {
     blood &&
     !helper &&
     fighter.usage["orcBlood"] !== state.round &&
-    beaten.some((m) => monsterDef(state, m).level > fighterLevelBefore)
+    beaten.some((m) => monsterDef(state, m).level >= fighterLevelBefore + scaled(blood.fx, "diferenca", fighterLevelBefore, 1))
   ) {
     fighter.usage["orcBlood"] = state.round;
     gainLevels(state, fighter, scaled(blood.fx, "quantidade", fighter.level, 1), ctx, true, blood.source);

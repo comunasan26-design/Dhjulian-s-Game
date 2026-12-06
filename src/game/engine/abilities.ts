@@ -245,15 +245,23 @@ const SPECS: Spec[] = [
     combat: true,
     againstMonster: true,
     fields: [],
-    check: (state, p) => {
+    check: (state, p, ab) => {
       const e = onSide(state, p);
       if (e) return e;
-      if (effectiveHelper(state, state.combat!) !== p.id) return "Só funciona quando você está ajudando.";
+      const asFighter = Number(ab?.params?.fracaoComoLutador ?? 0) > 0;
+      if (effectiveHelper(state, state.combat!) !== p.id && !asFighter) return "Só funciona quando você está ajudando.";
       return null;
     },
-    prepare: (state, ctx, p) => ({
+    prepare: (state, ctx, p, _params, ab) => ({
       run: () => {
-        state.combat!.elfDouble.push(p.id);
+        const combat = state.combat!;
+        if (effectiveHelper(state, combat) === p.id) {
+          combat.elfDouble.push(p.id);
+          return;
+        }
+        // lutando: soma uma fração do nível
+        const v = Math.ceil(p.level * scaled(ab.params, "fracaoComoLutador", p.level, 0));
+        combat.playerMods.push({ id: uid(state, "m"), value: v, by: p.id, label: `${ab.name} (${p.name})` });
       },
     }),
   },
@@ -342,6 +350,8 @@ const SPECS: Spec[] = [
         run: () => {
           cm.ignoreSpecial = true;
           log(state, ctx, `💢 O texto Especial de ${d.name} será ignorado.`, "combat");
+          const v = scaled(ab.params, "valor", p.level, 0);
+          if (v) state.combat!.playerMods.push({ id: uid(state, "m"), value: v, by: p.id, label: `${ab.name} (${p.name})` });
         },
       };
     },
@@ -860,7 +870,7 @@ const SPECS: Spec[] = [
       if (state.combat!.helperId) return "Não pode ter ajudante.";
       return null;
     },
-    prepare: (state, ctx, p, params) => {
+    prepare: (state, ctx, p, params, ab) => {
       const card = str(params, "handMonster");
       if (!p.hand.includes(card) || defOf(state, card).kind !== "monster") fail("Escolha um monstro da mão.");
       return {
@@ -868,11 +878,13 @@ const SPECS: Spec[] = [
         run: () => {
           removeFromPlayer(p, card);
           const combat = state.combat!;
-          combat.allies.push({ cardId: card, by: p.id });
+          const d = def(state.cards[card].defId) as MonsterCard;
+          const raw = d.level * scaled(ab.params, "fracaoNivel", p.level, 0.5);
+          const value = ab.params?.arredondar === "baixo" ? Math.floor(raw) : Math.ceil(raw);
+          combat.allies.push({ cardId: card, by: p.id, value });
           if (!combat.isolated.includes(p.id)) combat.isolated.push(p.id);
           cancelHelpPrompts(state);
-          const d = def(state.cards[card].defId) as MonsterCard;
-          log(state, ctx, `👥 ${d.name} luta ao lado de ${p.name} (+${Math.ceil(d.level / 2)}).`, "combat");
+          log(state, ctx, `👥 ${d.name} luta ao lado de ${p.name} (+${value}).`, "combat");
         },
       };
     },

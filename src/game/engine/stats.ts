@@ -408,7 +408,7 @@ function personLines(
   for (const { fx, source } of passiveFxSrc(state, p, "bonusPorRuna")) {
     let runes = 0;
     for (const id of p.equipped) runes += (state.cards[id]?.runes ?? []).length;
-    const max = fx.maximo === undefined ? Infinity : num(fx, "maximo");
+    const max = fx.maximo === undefined ? Infinity : scaled(fx, "maximo", p.level);
     if (runes > 0) lines.push({ label: source, value: Math.min(max, runes * scaled(fx, "valor", p.level)) });
   }
   for (const { fx, source } of passiveFxSrc(state, p, "forca")) {
@@ -543,7 +543,7 @@ export function computeCombat(state: GameState): CombatCalc | null {
   for (const mod of combat.playerMods) if (!mod.target) playerLines.push({ label: mod.label, value: mod.value });
   for (const a of combat.allies) {
     const d = defOf(state, a.cardId) as MonsterCard;
-    playerLines.push({ label: `Duplicata: ${d.name}`, value: Math.ceil(d.level / 2) });
+    playerLines.push({ label: `Duplicata: ${d.name}`, value: a.value ?? Math.ceil(d.level / 2) });
   }
   if (fire) {
     for (const { cm, fx } of combatFx(state, combat, "fogoDaBonus"))
