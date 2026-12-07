@@ -118,13 +118,15 @@ export interface Style {
 
 export function styleFor(female: boolean, size: number): Style {
   const base = { part: 0.022, fringe: true };
+  // comprimentos (abaixo dos olhos, num corpo de altura média): curto até o começo do pescoço, médio até os ombros,
+  // longo até o meio das costas e grande até o quadril
   if (size === 0)
     return female
-      ? { ...base, maxLen: 0.1, endY: -0.04, width: 0.022, hug: 0.85, lift: [0.002, 0.006] }
-      : { ...base, maxLen: 0.07, endY: -0.075, width: 0.02, hug: 1, lift: [0.0015, 0.004], fringe: false };
-  if (size === 1) return { ...base, maxLen: 0.25, endY: -0.09, width: 0.026, hug: 0.6, lift: [0.002, 0.009] };
-  if (size === 2) return { ...base, maxLen: 0.42, endY: -0.21, width: 0.03, hug: 0.5, lift: [0.002, 0.011] };
-  return { ...base, maxLen: 0.75, endY: -0.48, width: 0.034, hug: 0.45, lift: [0.002, 0.013] };
+      ? { ...base, maxLen: 0.17, endY: -0.1, width: 0.022, hug: 0.85, lift: [0.002, 0.006] }
+      : { ...base, maxLen: 0.15, endY: -0.1, width: 0.02, hug: 0.95, lift: [0.0015, 0.005], fringe: false };
+  if (size === 1) return { ...base, maxLen: 0.5, endY: -0.23, width: 0.026, hug: 0.6, lift: [0.002, 0.009] };
+  if (size === 2) return { ...base, maxLen: 0.85, endY: -0.44, width: 0.03, hug: 0.5, lift: [0.002, 0.011] };
+  return { ...base, maxLen: 1.2, endY: -0.68, width: 0.034, hug: 0.45, lift: [0.002, 0.013] };
 }
 
 /** Couro cabeludo: acima da linha do cabelo, que sobe na testa, desce nas costeletas e mais ainda na nuca. */
@@ -284,13 +286,17 @@ function grow(h: Head, st: Style, gap: number, seed: number): Grown {
     if (yr < 0.015) want = add(want, [x * 2, -1, -0.15], smooth01((0.015 - yr) / 0.02));
     let d = tangent(want, n);
     const L = st.maxLen * (0.85 + rnd() * 0.15);
-    const endY = h.eye[1] + st.endY + (rnd() - 0.5) * 0.015;
+    // (proporcional ao corpo: do olho ao pescoço mede 0.139 no corpo médio)
+    const endY = h.eye[1] + st.endY * ((h.eye[1] - h.neck[1]) / 0.139) + (rnd() - 0.5) * 0.015;
     const pts: V3[] = [p0];
     const nrm: V3[] = [n];
     let p = p0;
     let total = 0;
     while (total < L && p[1] > endY) {
       minD = 0.0012 + (lift - 0.0012) * smooth01(total / 0.04);
+      // nas costas a mecha cai solta por cima da roupa (a saia, o cinto e a aba do colete são mais grossos que a
+      // malha da roupa: rente a ela o cabelo sumiria embaixo deles)
+      if (p[1] < h.neck[1]) minD = Math.max(minD, 0.01 + 0.022 * smooth01((h.neck[1] - 0.18 - p[1]) / 0.25));
       const [dist, sn] = surf(p);
       const onHead = p[1] > h.eye[1] - 0.02 && dist < minD + 0.02;
       // gravidade: fraca enquanto a mecha está penteada sobre a cabeça, forte quando cai solta
@@ -385,7 +391,11 @@ function cards(locks: Lock[], st: Style, seed: number): Cards {
         const p = add(pts[i], b, (side * w) / 2);
         out.pos.push(...p);
         const u = (side < 0) !== flip ? 0.004 : 1 / VARIANTS - 0.004;
-        out.uv.push(u0 + u, f);
+        // (a ponta transparente da textura ocupa só os últimos centímetros: em mecha comprida ela sumiria com um
+        // terço do cabelo)
+        const tip = Math.min(0.06, total * 0.3), body = Math.max(1e-6, total - tip);
+        const v = arc[i] < body ? 0.85 * (arc[i] / body) : 0.85 + 0.15 * ((arc[i] - body) / (tip || 1));
+        out.uv.push(u0 + u, v);
       }
       if (i > 0) {
         const a = base + (i - 1) * 2;

@@ -89,12 +89,17 @@ voltar para um banco externo (PostgreSQL).
   endereços levam o hash do conteúdo, em `src/components/avatar/arquivos.ts`, para nunca ficar arquivo velho em cache).
   No navegador os controles só somam os targets (instantâneo).
 - **Roupa**: a feminina é um vestido de taverna (corpete vinho justo que marca a cintura, painel com cordão cruzado,
-  chemise clara com faixa franzida e mangas bufantes, saia longa aberta na frente sobre uma anágua de três babados); a
-  masculina, camisa clara, colete vinho com cordão, cinto, calça e botas. O molde (`src/components/avatar/molde.ts`)
-  é recortado por pixel no shader a partir da posição neutra de cada vértice, então o decote quadrado e as cavas saem
-  lisos; a saia, as mangas bufantes e o cinto são refeitos a cada mudança a partir do contorno do corpo.
+  chemise clara com faixa franzida e mangas bufantes, saia longa e rodada, aberta na frente sobre uma anágua de três
+  babados, que sai do corpete sem costura aparente); a masculina, camisa creme de manga longa com gola em V amarrada,
+  colete marrom aberto até o quadril, cinto de couro com fivela, bolsa e ponta pendurada, braçadeiras de couro com
+  tiras, calça verde-oliva folgada e botas altas com três fivelas. O molde (`src/components/avatar/molde.ts`) é
+  recortado por pixel no shader a partir da posição neutra de cada vértice, então o decote quadrado e as cavas saem
+  lisos; a saia, as abas do colete, as mangas bufantes, o cinto, as braçadeiras e as tiras das botas são refeitos a
+  cada mudança a partir do contorno do corpo.
 - **Cabelo**: mechas penteadas sobre a cabeça (`scripts/cabelo.mts`), cada uma uma fita fina com uma textura de fios
-  desenhada no navegador (sem imagem para baixar), por cima de uma “touca” na cor da raiz.
+  desenhada no navegador (sem imagem para baixar), por cima de uma “touca” na cor da raiz. Comprimentos: curto até o
+  começo do pescoço, médio até os ombros, longo até o meio das costas e grande até o quadril (medidos a partir dos
+  olhos, proporcionais ao corpo).
 
 ## Carregamento das páginas
 

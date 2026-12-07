@@ -208,7 +208,7 @@ function tightsRegions(base: Base, J: Record<string, V3>): Uint8Array {
     if (arm < torso && arm < leg) out[k] = REGION.sleeve;
     // (do cinto para cima é sempre túnica: nada de pedaço da calça aparecendo acima do cinto nas costas e nos lados)
     else if ((leg < torso - 0.004 && c[1] < belt[0]) || c[1] < y("pelvis") - 0.03) {
-      out[k] = foot <= Math.min(thigh[0], shin[0]) || (shin[0] <= thigh[0] && shin[1] > 0.32) ? REGION.boots : REGION.pants;
+      out[k] = foot <= Math.min(thigh[0], shin[0]) || (shin[0] <= thigh[0] && shin[1] > 0.1) ? REGION.boots : REGION.pants;
     } else if (c[1] < belt[0]) out[k] = REGION.pants;
     else if (c[1] < belt[1]) out[k] = REGION.belt;
     else out[k] = neckZone(c, J) && f.every((i) => neckline(base, J, i) > 0) ? REGION.none : REGION.top;
@@ -341,7 +341,7 @@ const KEEP = ["body", "body-f", "helper-tights", "helper-l-eye", "helper-r-eye",
 /** pontos de cada sobrancelha */
 const BROW_POINTS = 12;
 /** juntas que o editor usa (centro = média dos 8 vértices de cada uma) */
-const JOINTS = ["head", "head-2", "neck", "l-eye", "r-eye", "pelvis", "spine-1", "l-shoulder", "r-shoulder", "l-elbow", "r-elbow", "l-hand", "r-hand", "l-upper-leg", "l-knee", "l-ankle", "r-ankle"];
+const JOINTS = ["head", "head-2", "neck", "l-eye", "r-eye", "pelvis", "spine-1", "l-shoulder", "r-shoulder", "l-elbow", "r-elbow", "l-hand", "r-hand", "l-upper-leg", "l-knee", "r-knee", "l-ankle", "r-ankle"];
 
 async function main() {
   const base = await loadBase();
@@ -514,7 +514,7 @@ async function main() {
     }
     return at;
   };
-  const TRIS = [3000, 4600, 5600, 6600];
+  const TRIS = [3600, 5200, 6600, 7800];
   // (SEM_CABELO=1: só o corpo, para testar a roupa rápido; o cabelo antigo deixa de servir se os vértices mudarem)
   for (const female of process.env.SEM_CABELO ? [] : [false, true]) {
     const P = Float32Array.from(pos);
@@ -549,8 +549,10 @@ async function main() {
     const bodyV = [...new Set(parts.body.flat())];
     const headV = bodyV.filter((v) => P[v * 3 + 1] > neck[1] - 0.04);
     const torsoV = [...new Set(parts["helper-tights"].filter((_, k) => tightsRegion[k] === REGION.top || tightsRegion[k] === REGION.belt || tightsRegion[k] === REGION.sleeve).flat())];
+    // (o cabelo grande desce até o quadril: prende também na parte de cima da calça)
+    const hipV = [...new Set(parts["helper-tights"].filter((_, k) => tightsRegion[k] === REGION.pants).flat())].filter((v) => P[v * 3 + 1] > pj("l-knee")[1] + 0.25);
     const top = Math.max(...headV.map((v) => P[v * 3 + 1]));
-    const head: Head = { P, N, faces: parts.body, head: headV, collide: [...headV, ...torsoV], ears, eye, top: [0, top, 0], neck, female };
+    const head: Head = { P, N, faces: parts.body, head: headV, collide: [...headV, ...torsoV, ...hipV], ears, eye, top: [0, top, 0], neck, female };
     for (let size = 0; size < 4; size++) {
       const t0 = Date.now();
       const m = makeHair(head, size, TRIS[size]);
