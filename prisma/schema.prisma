@@ -26,7 +26,7 @@ model User {
   queue        RankedQueue?
   rankedResults RankedResult[]
   casualResults CasualResult[]
-  /** Personagem 3D (src/lib/avatar.ts: 15 bytes); nulo = padrão */
+  /** Personagem 3D (src/lib/avatar.ts: 16 bytes; os antigos, 15); nulo = padrão */
   avatar       Bytes?
 
   @@index([rating])

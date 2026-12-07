@@ -1,5 +1,5 @@
 /**
- * Personagem do jogador (editor de personagem do perfil). Guardado no banco como 15 bytes:
+ * Personagem do jogador (editor de personagem do perfil). Guardado no banco como 16 bytes:
  *
  *   0  versão (1)
  *   1  sexo           0 = masculino (padrão), 1 = feminino
@@ -14,6 +14,7 @@
  *   12 quadril        0..255 (feminino)
  *   13 cintura        0..255 (feminino)
  *   14 coxas          0..255 (feminino)
+ *   15 qualidade      0 baixa (padrão), 1 média, 2 alta — do modelo 3D (feminino; perfis antigos têm 15 bytes)
  */
 export interface Avatar {
   female: boolean;
@@ -28,10 +29,13 @@ export interface Avatar {
   hip: number;
   waist: number;
   thigh: number;
+  quality: number;
 }
 
 export const AVATAR_VERSION = 1;
-export const AVATAR_BYTES = 15;
+export const AVATAR_BYTES = 16;
+/** os perfis gravados antes da qualidade têm só os 15 primeiros bytes */
+const AVATAR_BYTES_V1 = 15;
 export const HEIGHT_MIN = 60;
 export const HEIGHT_MAX = 310;
 
@@ -48,11 +52,15 @@ export const AVATAR_DEFAULT: Avatar = {
   hip: 128,
   waist: 128,
   thigh: 128,
+  quality: 0,
 };
 
 export const HAIR_COLORS = ["Loiro", "Castanho", "Preto", "Ruivo"] as const;
 const HAIR_COLOR_MAX = HAIR_COLORS.length - 1;
 export const HAIR_LENGTHS = ["Curto", "Médio", "Longo", "Grande"] as const;
+/** qualidade do modelo 3D (por enquanto só a personagem feminina tem mais de uma) */
+export const QUALITIES = ["Baixa", "Média", "Alta"] as const;
+const QUALITY_MAX = QUALITIES.length - 1;
 
 export const heightCm = (a: Avatar) => HEIGHT_MIN + a.height;
 
@@ -78,12 +86,13 @@ export function encodeAvatar(a: Avatar): Uint8Array<ArrayBuffer> {
     byte(a.hip),
     byte(a.waist),
     byte(a.thigh),
+    byte(a.quality, QUALITY_MAX),
   ]);
 }
 
 /** Lê os bytes guardados; qualquer coisa estranha vira o personagem padrão. */
 export function decodeAvatar(b: ArrayLike<number> | null | undefined): Avatar {
-  if (!b || b.length < AVATAR_BYTES || b[0] !== AVATAR_VERSION) return { ...AVATAR_DEFAULT, iris: [...AVATAR_DEFAULT.iris] };
+  if (!b || b.length < AVATAR_BYTES_V1 || b[0] !== AVATAR_VERSION) return { ...AVATAR_DEFAULT, iris: [...AVATAR_DEFAULT.iris] };
   return {
     female: b[1] === 1,
     height: Math.min(250, b[2]),
@@ -97,6 +106,7 @@ export function decodeAvatar(b: ArrayLike<number> | null | undefined): Avatar {
     hip: b[12],
     waist: b[13],
     thigh: b[14],
+    quality: b.length > AVATAR_BYTES_V1 ? Math.min(QUALITY_MAX, b[15]) : 0,
   };
 }
 
@@ -119,6 +129,7 @@ export function parseAvatar(v: unknown): Avatar | null {
     hip: byte(o.hip, 255, 128),
     waist: byte(o.waist, 255, 128),
     thigh: byte(o.thigh, 255, 128),
+    quality: byte(o.quality, QUALITY_MAX),
   };
 }
 

@@ -71,10 +71,13 @@ export class AvatarStage {
   readonly renderer: THREE.WebGLRenderer;
   private scene = new THREE.Scene();
   private camera = new THREE.PerspectiveCamera(28, 1, 0.02, 60);
-  /** o personagem à mostra e os dois já carregados (masculino, feminino) */
+  /** o personagem à mostra e os já carregados: "m" (masculino) e "f0", "f1", "f2" (feminino em cada qualidade) */
   private model: Figure | null = null;
-  private figures: { m?: Promise<Figure>; f?: Promise<Figure> } = {};
+  private figures = new Map<string, Promise<Figure>>();
+  private ready_ = new Set<string>();
   private loaded: Figure[] = [];
+  private busy = false;
+  private onBusy?: (busy: boolean) => void;
   private pivot = new THREE.Group();
   private barrel = makeBarrel();
   private key: THREE.DirectionalLight;
@@ -99,10 +102,18 @@ export class AvatarStage {
 
   constructor(
     private host: HTMLElement,
-    opts: { interactive?: boolean; zoom?: boolean; barrel?: boolean; tight?: boolean } = {},
+    opts: {
+      interactive?: boolean;
+      zoom?: boolean;
+      barrel?: boolean;
+      tight?: boolean;
+      /** avisa quando começa e termina de carregar um personagem que ainda não estava pronto (outra qualidade) */
+      onBusy?: (busy: boolean) => void;
+    } = {},
   ) {
     const { interactive = true, zoom = true, barrel = true, tight = false } = opts;
     this.tight = tight;
+    this.onBusy = opts.onBusy;
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: "high-performance" });
     this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -158,38 +169,59 @@ export class AvatarStage {
     this.ready.catch(() => {});
   }
 
+  /** qual personagem mostra estas escolhas */
+  private keyOf(a: Avatar): string {
+    return a.female ? `f${a.quality}` : "m";
+  }
+
   /**
-   * carrega (uma vez) o personagem de um sexo. Se a boneca não carregar, a personagem feminina volta a ser a do
-   * MakeHuman (o mesmo modelo do masculino, que também sabe ser feminino).
+   * carrega (uma vez) um personagem. Se a boneca de uma qualidade não carregar, tenta a baixa; se nem ela, a
+   * personagem feminina volta a ser a do MakeHuman (o mesmo modelo do masculino, que também sabe ser feminino).
    */
-  private figure(female: boolean): Promise<Figure> {
-    const k = female ? "f" : "m";
-    const make = female
-      ? () =>
-          loadBoneca()
-            .then((scene): Figure => new DollModel(scene))
-            .catch((e) => (console.error("boneca não carregou:", e), this.figure(false)))
-      : () =>
-          Promise.all([loadCorpo(), loadHair().catch((e) => (console.error("cabelo não carregou:", e), null))]).then(
-            ([corpo, hair]) => new AvatarModel(corpo, new HairSet(hair)),
-          );
-    const p = (this.figures[k] ??= make().then((fig) => {
-      if (this.loaded.includes(fig)) return fig;
-      if (this.disposed) fig.dispose();
-      else this.loaded.push(fig);
-      return fig;
-    }));
-    p.catch(() => delete this.figures[k]);
+  private figure(key: string): Promise<Figure> {
+    const q = Number(key.slice(1));
+    const make =
+      key === "m"
+        ? () =>
+            Promise.all([loadCorpo(), loadHair().catch((e) => (console.error("cabelo não carregou:", e), null))]).then(
+              ([corpo, hair]): Figure => new AvatarModel(corpo, new HairSet(hair)),
+            )
+        : () =>
+            loadBoneca(q)
+              .then((scene): Figure => new DollModel(scene))
+              .catch((e) => (console.error(`boneca (qualidade ${q}) não carregou:`, e), this.figure(q > 0 ? "f0" : "m")));
+    let p = this.figures.get(key);
+    if (!p) {
+      p = make().then((fig) => {
+        this.ready_.add(key);
+        if (this.loaded.includes(fig)) return fig;
+        if (this.disposed) fig.dispose();
+        else this.loaded.push(fig);
+        return fig;
+      });
+      p.catch(() => this.figures.delete(key));
+      this.figures.set(key, p);
+    }
     return p;
+  }
+
+  private setBusy(b: boolean) {
+    if (this.busy === b) return;
+    this.busy = b;
+    this.onBusy?.(b);
   }
 
   /** Aplica as escolhas (chamado a cada mudança de controle). */
   set(a: Avatar) {
     this.avatar = a;
-    this.figure(a.female).then(
+    const key = this.keyOf(a);
+    // (o primeiro carregamento tem o seu próprio aviso: o `ready`)
+    if (this.model && !this.ready_.has(key)) this.setBusy(true);
+    this.figure(key).then(
       (fig) => {
         // (pode ter mudado de novo enquanto carregava)
-        if (this.disposed || this.avatar?.female !== a.female) return;
+        if (this.disposed || !this.avatar || this.keyOf(this.avatar) !== key) return;
+        this.setBusy(false);
         if (this.model !== fig) {
           if (this.model) this.pivot.remove(this.model.group);
           this.model = fig;
@@ -200,6 +232,7 @@ export class AvatarStage {
       },
       (e) => {
         console.error("personagem não carregou:", e);
+        if (this.avatar && this.keyOf(this.avatar) === key) this.setBusy(false);
         this.settle.fail(e);
       },
     );
