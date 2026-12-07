@@ -2,6 +2,8 @@
  * Corpo do personagem: lê public/personagem/corpo.bin (gerado por `npm run personagem`) e aplica os targets.
  * Tudo em metros, com y para cima e o rosto olhando para +z.
  */
+import { CORPO_URL } from "./arquivos";
+
 export interface Corpo {
   verts: number;
   pos: Float32Array;
@@ -21,11 +23,11 @@ export interface Corpo {
 export const BROW_POINTS = 12;
 
 /** Regiões da roupa (iguais às de scripts/personagem.mts). */
-export const REGION = { none: 0, top: 1, pants: 2, boots: 3, belt: 4 } as const;
+export const REGION = { none: 0, top: 1, pants: 2, boots: 3, belt: 4, sleeve: 5 } as const;
 
 let loading: Promise<Corpo> | null = null;
 
-export function loadCorpo(url = "/personagem/corpo.bin"): Promise<Corpo> {
+export function loadCorpo(url = CORPO_URL): Promise<Corpo> {
   loading ??= fetch(url)
     .then((r) => {
       if (!r.ok) throw new Error("corpo.bin não encontrado");
@@ -38,6 +40,7 @@ export function loadCorpo(url = "/personagem/corpo.bin"): Promise<Corpo> {
 
 export function parseCorpo(buf: ArrayBuffer): Corpo {
   const dv = new DataView(buf);
+  if (magic(buf) !== "MHC2") throw new Error(`corpo.bin em formato desconhecido (${magic(buf)})`);
   const headLen = dv.getUint32(4, true);
   const header = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 8, headLen - 8)).replace(/\0+$/, "")) as {
     verts: number;
@@ -74,6 +77,9 @@ export function parseCorpo(buf: ArrayBuffer): Corpo {
     lips: { idx: new Uint16Array(buf, at(header.lips.off), header.lips.n), w: new Float32Array(buf, at(header.lips.off) + pad2(header.lips.n), header.lips.n) },
   };
 }
+
+/** as 4 letras do começo do arquivo (formato) */
+export const magic = (buf: ArrayBuffer) => String.fromCharCode(...new Uint8Array(buf, 0, Math.min(4, buf.byteLength)));
 
 /** bytes de n índices Uint16, alinhados em 4 */
 const pad2 = (n: number) => n * 2 + ((4 - ((n * 2) % 4)) % 4);

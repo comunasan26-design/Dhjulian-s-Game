@@ -8,11 +8,12 @@ import * as THREE from "three";
 import { avatarWeights, type Avatar } from "@/lib/avatar";
 import { BROW_POINTS, jointIndices, morph, quadsToTris, REGION, type Corpo } from "./corpo";
 import { HAIR_RGB, HairSet } from "./hair";
+import { BAND, PUFF_END, STRAP_IN, STRAP_OUT, TOP_BACK, TOP_FRONT } from "./molde";
 
 export const SKIN = 0xcf9878;
 const LIPS = 0xa8584c;
 
-const COLORS = { top: 0x2f4a35, pants: 0x4d3828, boots: 0x2a1a11, belt: 0x23150d, brass: 0xb88a3e };
+const COLORS = { red: 0x5c1a1f, cream: 0xe4d6bb, trim: 0xc2a065, lace: 0x3a0f12, pants: 0x4d3828, boots: 0x2a1a11, belt: 0x23150d, brass: 0xb88a3e };
 
 type V3 = [number, number, number];
 
@@ -156,43 +157,315 @@ function hipTris(c: Corpo, P: Float32Array): Uint32Array {
   return Uint32Array.from(out);
 }
 
+/** raio de uma linha da tabela `rad` (C colunas) num ângulo qualquer (interpolado) */
+function radAt(rad: Float32Array, row: number, C: number, a: number): number {
+  const f = ((((a / (Math.PI * 2)) % 1) + 1) % 1) * C;
+  const j = Math.floor(f) % C, k = (j + 1) % C, w = f - Math.floor(f);
+  return rad[row * C + j] * (1 - w) + rad[row * C + k] * w;
+}
+
+const smooth01 = (x: number) => {
+  const t = Math.max(0, Math.min(1, x));
+  return t * t * (3 - 2 * t);
+};
+
 /**
- * Saia da túnica: cai de dentro do cinto até o meio da coxa, sempre por fora da calça. Cada coluna (ângulo em volta
- * do quadril) acompanha o raio do corpo em cada altura: colada na cintura, abrindo com o quadril e o bumbum, e dali
- * para baixo cai reta (o pano não volta para dentro), com um leve godê na barra.
+ * Saia longa do vestido: sai da cintura colada no corpo (acompanha quadril e bumbum), dali cai abrindo em "A" até o
+ * tornozelo, com pregas compridas. A saia de cima é aberta na frente (abertura que alarga para baixo) e mostra a
+ * anágua clara, de três camadas com babado franzido na barra de cada uma.
  */
-class Skirt {
-  readonly geo = new THREE.BufferGeometry();
-  static readonly COLS = 56;
-  static readonly ROWS = 14;
-  private pos = new Float32Array((Skirt.COLS + 1) * (Skirt.ROWS + 1) * 3);
+class Gown {
+  readonly over = new THREE.BufferGeometry();
+  readonly under = new THREE.BufferGeometry();
+  static readonly C = 72;
+  static readonly R = 32;
+  /** camadas da anágua (fração do comprimento da saia onde cada uma começa) */
+  static readonly TIERS = [0, 0.4, 0.68];
+  private overPos: Float32Array;
+  private underPos: Float32Array;
+  private underRows: { t: number; tier: number; lt: number }[] = [];
   constructor() {
-    this.geo.setAttribute("position", new THREE.BufferAttribute(this.pos, 3));
-    this.geo.setIndex(ringIndex(Skirt.ROWS, Skirt.COLS));
+    const C = Gown.C, R = Gown.R;
+    this.overPos = new Float32Array((C + 1) * (R + 1) * 3);
+    this.over.setAttribute("position", new THREE.BufferAttribute(this.overPos, 3));
+    // (aberta na frente: grade sem fechar a volta)
+    const idx: number[] = [];
+    for (let r = 0; r < R; r++)
+      for (let j = 0; j < C; j++) {
+        const a = r * (C + 1) + j, b = a + 1, d = a + C + 1, e = d + 1;
+        idx.push(a, d, b, b, d, e);
+      }
+    this.over.setIndex(idx);
+    // anágua: linhas de cada camada (a de baixo começa um pouco por dentro da barra da de cima)
+    Gown.TIERS.forEach((t0, tier) => {
+      const t1 = Gown.TIERS[tier + 1] ?? 1;
+      const n = Math.max(3, Math.round((t1 - t0) * 22));
+      for (let i = 0; i <= n; i++) this.underRows.push({ t: t0 + ((t1 - t0) * i) / n, tier, lt: i / n });
+    });
+    const UR = this.underRows.length;
+    this.underPos = new Float32Array((C + 1) * UR * 3);
+    this.under.setAttribute("position", new THREE.BufferAttribute(this.underPos, 3));
+    // sombra no alto de cada camada (embaixo da barra da camada de cima)
+    const col = new Float32Array((C + 1) * UR * 3);
+    this.underRows.forEach(({ tier, lt }, r) => {
+      const k = tier > 0 ? 0.55 + 0.45 * smooth01(lt * 3.5) : 1;
+      for (let j = 0; j <= C; j++) col.set([k, k, k], (r * (C + 1) + j) * 3);
+    });
+    this.under.setAttribute("color", new THREE.BufferAttribute(col, 3));
+    const uidx: number[] = [];
+    for (let r = 0; r < UR - 1; r++) {
+      if (this.underRows[r + 1].tier !== this.underRows[r].tier) continue;
+      for (let j = 0; j < C; j++) {
+        const a = r * (C + 1) + j, b = a + 1, d = a + C + 1, e = d + 1;
+        uidx.push(a, d, b, b, d, e);
+      }
+    }
+    this.under.setIndex(uidx);
   }
-  update(P: Float32Array, T: Uint32Array, center: V3, top: number, hem: number) {
-    const C = Skirt.COLS, R = Skirt.ROWS;
+
+  /** `T`: triângulos do tronco e das pernas; `hipY`: altura do quadril (dali para baixo a saia abre) */
+  update(P: Float32Array, T: Uint32Array, center: V3, top: number, hem: number, hipY: number) {
+    const C = Gown.C, R = Gown.R;
     const band = (top - hem) / R;
     const rad = sections(P, T, center, top, band, R, C);
-    // só abre para baixo; a curva da cintura para o quadril fica arredondada
+    // só abre para baixo, com a curva da cintura para o quadril arredondada
     for (let r = 1; r <= R; r++) for (let j = 0; j < C; j++) rad[r * C + j] = Math.max(rad[r * C + j], rad[(r - 1) * C + j]);
-    for (let pass = 0; pass < 2; pass++)
+    for (let pass = 0; pass < 3; pass++)
       for (let r = 1; r < R; r++)
         for (let j = 0; j < C; j++) rad[r * C + j] = Math.max(rad[r * C + j], (rad[(r - 1) * C + j] + rad[(r + 1) * C + j]) / 2);
+    // em volta também (as pernas afastadas deixam a linha cheia de quinas)
     for (let r = 0; r <= R; r++)
-      for (let j = 0; j <= C; j++) {
-        const t = r / R;
-        const a = ((j % C) / C) * Math.PI * 2;
-        const rr = rad[r * C + (j % C)] + 0.004 + 0.016 * t * t;
-        const k = (r * (C + 1) + j) * 3;
-        this.pos[k] = center[0] + Math.sin(a) * rr;
-        this.pos[k + 1] = top - r * band;
-        this.pos[k + 2] = center[2] + Math.cos(a) * rr;
+      for (let pass = 0; pass < 4; pass++) {
+        const row = rad.slice(r * C, r * C + C);
+        for (let j = 0; j < C; j++) rad[r * C + j] = Math.max(row[j], (row[(j + C - 1) % C] + 2 * row[j] + row[(j + 1) % C]) / 4);
       }
+    const hipT = Math.max(0.05, Math.min(0.6, (top - hipY) / (top - hem)));
+    // quanto a saia abre (godê) abaixo do quadril e onde fica cada prega
+    const flare = (t: number) => 0.075 * Math.pow(Math.max(0, (t - hipT) / (1 - hipT)), 1.25);
+    const folds = (t: number, a: number) => {
+      const s = Math.max(0, (t - hipT * 0.7) / (1 - hipT * 0.7));
+      return s * (0.009 * (0.5 + 0.5 * Math.sin(a * 9 + 0.6)) + 0.004 * (0.5 + 0.5 * Math.sin(a * 17 + 2.1)));
+    };
+    const rowAt = (t: number) => Math.min(R, t * R);
+    const radT = (t: number, a: number) => {
+      const f = rowAt(t), r0 = Math.floor(f), r1 = Math.min(R, r0 + 1), w = f - r0;
+      return radAt(rad, r0, C, a) * (1 - w) + radAt(rad, r1, C, a) * w;
+    };
+    // abertura da frente: meia-largura (rad) a cada altura
+    const gap = (t: number) => 0.06 + 0.5 * Math.pow(t, 0.9);
+    for (let r = 0; r <= R; r++) {
+      const t = r / R, y = top - r * band, g = gap(t);
+      for (let j = 0; j <= C; j++) {
+        const a = g + (j / C) * (Math.PI * 2 - 2 * g);
+        const rr = radT(t, a) + 0.005 + flare(t) + folds(t, a);
+        const k = (r * (C + 1) + j) * 3;
+        this.overPos[k] = center[0] + Math.sin(a) * rr;
+        this.overPos[k + 1] = y;
+        this.overPos[k + 2] = center[2] + Math.cos(a) * rr;
+      }
+    }
+    this.underRows.forEach(({ t, tier, lt }, r) => {
+      const y = top - t * (top - hem);
+      for (let j = 0; j <= C; j++) {
+        const a = (j / C) * Math.PI * 2;
+        // na frente (onde aparece) cada camada abre um pouco até a barra franzida; atrás fica por dentro da saia
+        // (some antes da beira da abertura: atrás da saia de cima a anágua nunca passa dela)
+        const front = 1 - smooth01((Math.abs(Math.atan2(Math.sin(a), Math.cos(a))) - gap(t) + 0.25) / 0.22);
+        // cada camada abre até a barra, franzida (ondas miúdas que crescem para baixo)
+        const ruffle = tier > 0 ? lt * 0.016 + Math.pow(lt, 3) * 0.008 * Math.sin(a * 44) : 0;
+        // (no alto fica por dentro, escondida pela saia de cima)
+        const rr = radT(t, a) + 0.001 - 0.006 * (1 - smooth01(t * 12)) + flare(t) * 0.88 + front * (ruffle + tier * 0.008);
+        const k = (r * (C + 1) + j) * 3;
+        this.underPos[k] = center[0] + Math.sin(a) * rr;
+        this.underPos[k + 1] = y;
+        this.underPos[k + 2] = center[2] + Math.cos(a) * rr;
+      }
+    });
+    for (const g of [this.over, this.under]) {
+      g.attributes.position.needsUpdate = true;
+      g.computeVertexNormals();
+      g.computeBoundingSphere();
+    }
+  }
+}
+
+/**
+ * Manga bufante da chemise (vestido): um tubo em volta do braço, do ombro até um pouco acima do cotovelo, cheio no
+ * meio e franzido, preso num punho justo, com um babado abrindo na ponta.
+ */
+class Puff {
+  readonly geo = new THREE.BufferGeometry();
+  static readonly C = 36;
+  /** perfil: [fração do ombro ao cotovelo, folga (m), franzido (m), ondas na volta] */
+  static readonly PROFILE: [number, number, number, number][] = [
+    [0.08, 0.001, 0, 0],
+    [0.11, 0.01, 0.001, 12],
+    [0.16, 0.021, 0.0025, 12],
+    [0.24, 0.029, 0.003, 12],
+    [0.32, 0.03, 0.003, 12],
+    [0.4, 0.024, 0.0025, 12],
+    [0.46, 0.013, 0.0015, 12],
+    [0.5, 0.005, 0, 0],
+    [0.545, 0.005, 0, 0],
+    [0.555, 0.007, 0.001, 18],
+    [0.59, 0.012, 0.003, 18],
+    [0.63, 0.019, 0.0045, 18],
+    [0.655, 0.024, 0.005, 18],
+  ];
+  private pos: Float32Array;
+  constructor() {
+    const C = Puff.C, R = Puff.PROFILE.length - 1;
+    // duas mangas (esquerda, direita), cada uma um anel aberto nas pontas
+    this.pos = new Float32Array(2 * (C + 1) * (R + 1) * 3);
+    this.geo.setAttribute("position", new THREE.BufferAttribute(this.pos, 3));
+    const idx: number[] = [];
+    for (let s = 0; s < 2; s++) for (const i of ringIndex(R, C)) idx.push(i + s * (C + 1) * (R + 1));
+    this.geo.setIndex(idx);
+  }
+  /** `verts`: vértices da manga da roupa colante de cada lado; ombro e cotovelo de cada lado */
+  update(P: Float32Array, sides: { verts: number[]; shoulder: V3; elbow: V3 }[]) {
+    const C = Puff.C, prof = Puff.PROFILE, R = prof.length - 1;
+    const d = new THREE.Vector3(), u = new THREE.Vector3(), v = new THREE.Vector3(), q = new THREE.Vector3();
+    sides.forEach(({ verts, shoulder, elbow }, s) => {
+      const sh = new THREE.Vector3(...shoulder);
+      d.set(elbow[0] - sh.x, elbow[1] - sh.y, elbow[2] - sh.z);
+      const len = d.length();
+      d.divideScalar(len);
+      u.set(0, 0, 1).cross(d).normalize();
+      v.crossVectors(d, u);
+      // raio do braço (com a roupa colante) ao longo do eixo: a média em cada faixa (o braço é quase redondo; o maior
+      // pegaria o ombro e a axila e a manga viraria uma asa)
+      const B = 12, sum = new Float32Array(B + 1), cnt = new Float32Array(B + 1);
+      for (const i of verts) {
+        q.set(P[i * 3] - sh.x, P[i * 3 + 1] - sh.y, P[i * 3 + 2] - sh.z);
+        const t = q.dot(d) / len;
+        if (t < 0.06 || t > 0.8) continue;
+        const r = q.addScaledVector(d, -q.dot(d)).length();
+        const b = Math.max(0, Math.min(B, Math.round((t / 0.8) * B)));
+        sum[b] += r;
+        cnt[b]++;
+      }
+      const armR = Float32Array.from(sum, (v, b) => (cnt[b] ? v / cnt[b] : 0));
+      for (let b = 1; b <= B; b++) if (!armR[b]) armR[b] = armR[b - 1];
+      for (let b = B - 1; b >= 0; b--) if (!armR[b]) armR[b] = armR[b + 1];
+      const smoothR = Float32Array.from(armR, (_, b) => (armR[Math.max(0, b - 1)] + 2 * armR[b] + armR[Math.min(B, b + 1)]) / 4 + 0.004);
+      prof.forEach(([t, extra, gather, waves], r) => {
+        const f = Math.min(B, (t / 0.8) * B), b0 = Math.floor(f), w = f - b0;
+        const base = smoothR[b0] * (1 - w) + smoothR[Math.min(B, b0 + 1)] * w;
+        for (let j = 0; j <= C; j++) {
+          const a = (j / C) * Math.PI * 2;
+          const rr = base + extra + gather * Math.sin(a * waves);
+          const k = ((s * (R + 1) + r) * (C + 1) + j) * 3;
+          const cx = sh.x + d.x * t * len, cy = sh.y + d.y * t * len, cz = sh.z + d.z * t * len;
+          this.pos[k] = cx + (u.x * Math.cos(a) + v.x * Math.sin(a)) * rr;
+          this.pos[k + 1] = cy + (u.y * Math.cos(a) + v.y * Math.sin(a)) * rr;
+          this.pos[k + 2] = cz + (u.z * Math.cos(a) + v.z * Math.sin(a)) * rr;
+        }
+      });
+    });
     this.geo.attributes.position.needsUpdate = true;
     this.geo.computeVertexNormals();
     this.geo.computeBoundingSphere();
   }
+}
+
+/**
+ * Molde no shader: cada pixel da roupa colante sabe onde estava na malha neutra (atributo `rest`) e dali sai a cor
+ * (corpete vinho, chemise clara, painel do cordão na frente) e o recorte (decote e antebraço à mostra no vestido).
+ * Vale também para o material de sombra (sem o recorte, a roupa que não aparece faria sombra na pele).
+ */
+interface DressUniforms {
+  uFemale: { value: number };
+  uShL: { value: THREE.Vector3 };
+  uElL: { value: THREE.Vector3 };
+  uShR: { value: THREE.Vector3 };
+  uHaL: { value: THREE.Vector3 };
+  uHaR: { value: THREE.Vector3 };
+  uElR: { value: THREE.Vector3 };
+  cRed: { value: THREE.Color };
+  cCream: { value: THREE.Color };
+  cTrim: { value: THREE.Color };
+  cLace: { value: THREE.Color };
+}
+
+const f = (n: number) => n.toFixed(4);
+/** começo da manga (fração do ombro ao cotovelo) */
+const ARMHOLE = 0.08;
+const DRESS_GLSL = /* glsl */ `
+uniform float uFemale;
+uniform vec3 uShL, uElL, uHaL, uShR, uElR, uHaR, cRed, cCream, cTrim, cLace;
+varying vec3 vRest;
+float alongArm(vec3 p) {
+  vec3 a = p.x >= 0.0 ? uShL : uShR, b = p.x >= 0.0 ? uElL : uElR;
+  vec3 ab = b - a;
+  return dot(p - a, ab) / dot(ab, ab);
+}
+// braço = depois da cava (um plano no ombro) e perto do eixo do braço; o resto é tronco. A mesma conta nas faces do
+// tronco e das mangas, então a cava sai como uma linha lisa e não pelas faces (grossas) da malha
+float segDist(vec3 p, vec3 a, vec3 b) {
+  vec3 ab = b - a;
+  float t = clamp(dot(p - a, ab) / dot(ab, ab), 0.0, 1.0);
+  return length(p - a - ab * t);
+}
+bool onArm(vec3 p) {
+  bool l = p.x >= 0.0;
+  vec3 a = l ? uShL : uShR, b = l ? uElL : uElR, c = l ? uHaL : uHaR;
+  return alongArm(p) > ${f(ARMHOLE)} && min(segDist(p, a + (a - b), b), segDist(p, b, c)) < 0.08;
+}
+float frontness(vec3 p) { return smoothstep(-0.03, 0.03, p.z); }
+float topLine(vec3 p) { return mix(${f(TOP_BACK)}, ${f(TOP_FRONT)}, frontness(p)); }
+// decote quadrado (entre as alças, acima do corpete e da faixa da chemise na frente)
+bool neckOpen(vec3 p) {
+  float band = frontness(p) > 0.5 ? ${f(BAND)} + 0.0025 * sin(p.x * 430.0) : 0.0;
+  return abs(p.x) < ${f(STRAP_IN)} && p.y > topLine(p) + band;
+}
+`;
+
+function applyDress(m: THREE.Material, u: DressUniforms, color: boolean) {
+  m.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, u);
+    sh.vertexShader = sh.vertexShader
+      .replace("#include <common>", "#include <common>\nattribute vec3 rest;\nvarying vec3 vRest;")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvRest = rest;");
+    const cut = `if (uFemale > 0.5 && (onArm(vRest) ? alongArm(vRest) > ${f(PUFF_END)} : neckOpen(vRest))) discard;`;
+    let frag = sh.fragmentShader.replace("#include <common>", `#include <common>\n${DRESS_GLSL}`).replace("void main() {", `void main() {\n${cut}`);
+    if (color) {
+      const paint = /* glsl */ `if (onArm(vRest)) diffuseColor.rgb = cCream;
+else {
+  vec3 p = vRest;
+  float ax = abs(p.x), fr = frontness(p), top = topLine(p);
+  vec3 col = cRed;
+  // acima da linha do corpete: chemise (faixa franzida entre as alças; no homem, a camisa toda, com o colete só nas
+  // alças); no vestido o corpete sobe da alça até a cava
+  if (p.y > top && (ax < ${f(STRAP_IN)} || (uFemale < 0.5 && ax > ${f(STRAP_OUT)}))) {
+    col = cCream;
+    float gather = 0.5 + 0.5 * sin(p.x * 900.0);
+    col *= 0.9 + 0.1 * gather;
+  }
+  // painel do cordão na frente do corpete: debrum dourado, chemise por baixo, cordão cruzado e ilhoses
+  if (fr > 0.5 && p.y < top && ax < 0.034) {
+    float aa = max(fwidth(p.x), fwidth(p.y)) * 1.5;
+    float trim = smoothstep(0.022 - aa, 0.022 + aa, ax);
+    vec3 panel = cCream * 0.82;
+    float per = 0.026;
+    float y = p.y - top;
+    float d1 = abs(fract((y + p.x * 1.15) / per) - 0.5) * per, d2 = abs(fract((y - p.x * 1.15) / per) - 0.5) * per;
+    float lace = (1.0 - smoothstep(0.0016, 0.0016 + aa, min(d1, d2))) * (1.0 - smoothstep(0.0175, 0.0195, ax));
+    panel = mix(panel, cLace, lace);
+    float ey = abs(fract(y / per) - 0.5) * per;
+    float eye = 1.0 - smoothstep(0.0022, 0.0022 + aa, length(vec2(ax - 0.0185, ey)));
+    vec3 tr = cTrim * (0.85 + 0.15 * sin(p.y * 1400.0));
+    col = mix(panel, tr, trim);
+    col = mix(col, cTrim * 0.55, eye);
+    col = mix(col, cRed, smoothstep(0.032 - aa, 0.032 + aa, ax));
+  }
+  diffuseColor.rgb = col;
+}`;
+      frag = frag.replace("#include <color_fragment>", `#include <color_fragment>\n${paint}`);
+    }
+    sh.fragmentShader = frag;
+  };
+  m.customProgramCacheKey = () => `dress-${color}`;
 }
 
 /**
@@ -381,12 +654,22 @@ export class AvatarModel {
   private posAttr: THREE.BufferAttribute;
   private belt = new Belt();
   private boots: Shell;
-  private skirt: Skirt;
+  private gown = new Gown();
+  private puff = new Puff();
+  private dress: DressUniforms;
+  private female: THREE.Object3D[] = [];
+  private male: THREE.Object3D[] = [];
+  private skinIdx: { m: THREE.BufferAttribute; f: THREE.BufferAttribute };
+  private sleeveSides: { verts: number[]; shoulder: number[]; elbow: number[] }[];
+  /** corpete: vértices do tronco da roupa e quanto cada um aperta (cintura marcada no vestido) */
+  private cinch: { v: number; w: number; slab: number }[] = [];
+  private gownTris: Uint32Array;
+  private sleeveMat: THREE.MeshStandardMaterial;
   private eyes: THREE.Mesh[] = [];
   private eyeMat: THREE.MeshPhysicalMaterial;
   private eyeIdx: number[][];
   private hipIdx: number[];
-  private kneeIdx: number[];
+  private ankleIdx: number[];
   private beltVerts: number[];
   private hipTris: Uint32Array;
   private lastIris = "";
@@ -407,7 +690,13 @@ export class AvatarModel {
     const mat = <T extends THREE.Material>(m: T) => (this.mats.push(m), m);
 
     this.skinGeo.setAttribute("position", this.posAttr);
-    this.skinGeo.setIndex(new THREE.BufferAttribute(quadsToTris(c.groups.body), 1));
+    // pele: no vestido aparecem também o decote e os antebraços
+    const bodyM = quadsToTris(c.groups.body), bodyF = quadsToTris(c.groups["body-f"]);
+    const both = new Uint32Array(bodyM.length + bodyF.length);
+    both.set(bodyM);
+    both.set(bodyF, bodyM.length);
+    this.skinIdx = { m: new THREE.BufferAttribute(bodyM, 1), f: new THREE.BufferAttribute(both, 1) };
+    this.skinGeo.setIndex(this.skinIdx.m);
     // cor da pele por vértice (lábios mais rosados)
     const col = new Float32Array(c.verts * 3);
     const skin = new THREE.Color(SKIN), lips = new THREE.Color(LIPS), tmp = new THREE.Color();
@@ -443,34 +732,86 @@ export class AvatarModel {
     );
     this.add(new THREE.Mesh(this.browGeo, this.browMat));
 
-    // roupa: túnica e calça (a malha inteira, para as normais ficarem lisas; botas e cinto vêm das cascas)
-    // (a faixa do cinto da roupa vai com a túnica: o cinto de couro é uma peça à parte, por cima)
-    const top = [...regionQuads(c, REGION.top), ...regionQuads(c, REGION.belt)], pants = regionQuads(c, REGION.pants);
-    const tTop = quadsToTris(top), tPants = quadsToTris(pants);
-    const all = new Uint32Array(tTop.length + tPants.length);
-    all.set(tTop);
-    all.set(tPants, tTop.length);
+    // roupa: corpete/colete (tronco), mangas da chemise/camisa e calça: a malha colante inteira (normais lisas), com
+    // a posição neutra de cada vértice para o molde no shader; botas e cinto vêm das cascas
+    const torsoQ = [...regionQuads(c, REGION.top), ...regionQuads(c, REGION.belt)];
+    const sleeveQ = regionQuads(c, REGION.sleeve);
     this.clothGeo.setAttribute("position", this.posAttr);
     this.clothGeo.setIndex(new THREE.BufferAttribute(quadsToTris(c.groups.tights), 1));
-    const draw = new THREE.BufferGeometry();
-    draw.setAttribute("position", this.posAttr);
-    draw.setIndex(new THREE.BufferAttribute(all, 1));
-    draw.addGroup(0, tTop.length, 0);
-    draw.addGroup(tTop.length, tPants.length, 1);
-    this.clothDraw = draw;
-    const cloth = (color: number, rough = 0.85) => mat(new THREE.MeshStandardMaterial({ color, roughness: rough }));
-    const topMat = cloth(COLORS.top);
-    this.add(new THREE.Mesh(draw, [topMat, cloth(COLORS.pants)]));
+    const rest = new THREE.BufferAttribute(c.pos, 3);
+    const joint = (n: string) => {
+      const idx = jointIndices(c, n);
+      const v = [0, 0, 0];
+      for (const i of idx) for (let k = 0; k < 3; k++) v[k] += c.pos[i * 3 + k] / idx.length;
+      return new THREE.Vector3(...v);
+    };
+    this.dress = {
+      uFemale: { value: 0 },
+      uShL: { value: joint("l-shoulder") },
+      uElL: { value: joint("l-elbow") },
+      uShR: { value: joint("r-shoulder") },
+      uElR: { value: joint("r-elbow") },
+      uHaL: { value: joint("l-hand") },
+      uHaR: { value: joint("r-hand") },
+      cRed: { value: new THREE.Color(COLORS.red) },
+      cCream: { value: new THREE.Color(COLORS.cream) },
+      cTrim: { value: new THREE.Color(COLORS.trim) },
+      cLace: { value: new THREE.Color(COLORS.lace) },
+    };
+    const part = (quads: number[], material: THREE.Material, dress = false) => {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute("position", this.posAttr);
+      g.setAttribute("rest", rest);
+      g.setIndex(new THREE.BufferAttribute(quadsToTris(quads), 1));
+      this.clothDraws.push(g);
+      const m = new THREE.Mesh(g, material);
+      if (dress) {
+        applyDress(material, this.dress, true);
+        // (a sombra também respeita o recorte)
+        const depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
+        applyDress(depth, this.dress, false);
+        m.customDepthMaterial = mat(depth);
+      }
+      this.add(m);
+    };
+    // (um tiquinho à frente da pele, que continua embaixo da beira da roupa)
+    const fabric = (o: THREE.MeshStandardMaterialParameters) => mat(new THREE.MeshStandardMaterial({ roughness: 0.82, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2, ...o }));
+    part(torsoQ, fabric({}), true);
+    // (no vestido a manga colante acaba no meio do braço: o avesso aparece na ponta)
+    this.sleeveMat = fabric({});
+    part(sleeveQ, this.sleeveMat, true);
+    part(regionQuads(c, REGION.pants), fabric({ color: COLORS.pants, roughness: 0.85 }));
 
     this.boots = new Shell(regionQuads(c, REGION.boots), 0.004);
-    this.add(new THREE.Mesh(this.belt.geo, mat(new THREE.MeshStandardMaterial({ color: COLORS.belt, roughness: 0.55 }))));
+    const belt = new THREE.Mesh(this.belt.geo, mat(new THREE.MeshStandardMaterial({ color: COLORS.belt, roughness: 0.55 })));
+    this.add(belt);
     this.add(new THREE.Mesh(this.boots.geo, mat(new THREE.MeshStandardMaterial({ color: COLORS.boots, roughness: 0.5 }))));
-    this.skirt = new Skirt();
     this.hipTris = hipTris(c, c.pos);
-    this.add(new THREE.Mesh(this.skirt.geo, mat(new THREE.MeshStandardMaterial({ color: COLORS.top, roughness: 0.85, side: THREE.DoubleSide }))));
+    this.gownTris = Uint32Array.from([...this.hipTris, ...quadsToTris(regionQuads(c, REGION.pants)), ...quadsToTris(regionQuads(c, REGION.boots))]);
+    const skirt = (g: THREE.BufferGeometry, color: number, rough: number) => {
+      const m = new THREE.Mesh(g, mat(new THREE.MeshStandardMaterial({ color, roughness: rough, side: THREE.DoubleSide })));
+      this.add(m);
+      return m;
+    };
+    const over = skirt(this.gown.over, COLORS.red, 0.8), under = skirt(this.gown.under, COLORS.cream, 0.85);
+    (under.material as THREE.MeshStandardMaterial).vertexColors = true;
+    const puff = skirt(this.puff.geo, COLORS.cream, 0.85);
     this.buckle = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.042, 0.008), mat(new THREE.MeshStandardMaterial({ color: COLORS.brass, metalness: 0.85, roughness: 0.35 })));
     this.add(this.buckle);
+    this.female.push(over, under, puff);
+    this.male.push(belt, this.buckle);
     this.beltVerts = [...new Set(regionQuads(c, REGION.belt))];
+    this.sleeveSides = ["l", "r"].map((s2) => ({
+      verts: [...new Set(sleeveQ)].filter((v) => (c.pos[v * 3] >= 0) === (s2 === "l")),
+      shoulder: jointIndices(c, `${s2}-shoulder`),
+      elbow: jointIndices(c, `${s2}-elbow`),
+    }));
+    // corpete: aperta a cintura (mais no meio, nada no busto e no quadril)
+    for (const v of new Set(torsoQ)) {
+      const y = c.pos[v * 3 + 1];
+      const w = y < 0.2 ? smooth01((y - 0.115) / 0.085) : 1 - smooth01((y - 0.2) / 0.14);
+      if (w > 0) this.cinch.push({ v, w, slab: Math.round(y / 0.02) });
+    }
 
     // pestanas: as de cima cheias; as de baixo curtas e ralas (cheias, viram uma mancha preta sob o olho)
     const meanY = (vs: Iterable<number>) => {
@@ -508,11 +849,11 @@ export class AvatarModel {
       this.add(m);
     }
     this.hipIdx = jointIndices(c, "l-upper-leg");
-    this.kneeIdx = jointIndices(c, "l-knee");
+    this.ankleIdx = jointIndices(c, "l-ankle");
     this.add(hair.group);
   }
 
-  private clothDraw: THREE.BufferGeometry;
+  private clothDraws: THREE.BufferGeometry[] = [];
   private buckle: THREE.Mesh;
 
   private add(o: THREE.Object3D) {
@@ -537,28 +878,46 @@ export class AvatarModel {
     for (let i = 1; i < P.length; i += 3) P[i] -= min;
     this.bodyHeight = max - min;
     this.posAttr.needsUpdate = true;
+    const fem = a.female;
+    this.dress.uFemale.value = fem ? 1 : 0;
+    const idx = fem ? this.skinIdx.f : this.skinIdx.m;
+    if (this.skinGeo.index !== idx) this.skinGeo.setIndex(idx);
+    for (const o of this.female) o.visible = fem;
+    this.sleeveMat.side = fem ? THREE.DoubleSide : THREE.FrontSide;
+    for (const o of this.male) o.visible = !fem;
+    if (fem) this.applyCinch(P);
     for (const g of [this.skinGeo, this.clothGeo, this.lashGeo]) {
       g.computeVertexNormals();
       g.computeBoundingSphere();
     }
-    this.clothDraw.setAttribute("normal", this.clothGeo.attributes.normal);
-    this.clothDraw.computeBoundingSphere();
+    for (const g of this.clothDraws) {
+      g.setAttribute("normal", this.clothGeo.attributes.normal);
+      g.computeBoundingSphere();
+    }
     const N = this.clothGeo.attributes.normal.array as Float32Array;
     this.boots.update(P, N);
 
-    // cinto na altura da faixa do cinto da roupa; a saia sai de dentro dele; fivela na frente
+    // cinto na altura da faixa do cinto da roupa (homem); a saia do vestido sai dali; fivela na frente
     let bTop = -Infinity, bBot = Infinity;
     for (const v of this.beltVerts) {
       const y = P[v * 3 + 1];
       bTop = Math.max(bTop, y);
       bBot = Math.min(bBot, y);
     }
-    const hip = this.center(this.hipIdx), knee = this.center(this.kneeIdx);
+    const hip = this.center(this.hipIdx);
     const mid = (bTop + bBot) / 2, half = 0.019;
     const axis: V3 = [0, 0, hip[2]];
-    this.belt.update(P, this.hipTris, axis, mid, half);
-    this.skirt.update(P, this.hipTris, axis, mid - half + 0.008, (hip[1] + knee[1]) / 2 - 0.02);
-    this.buckle.position.set(0, mid, hip[2] + this.belt.front + 0.003);
+    if (fem) {
+      const ankle = this.center(this.ankleIdx);
+      this.gown.update(P, this.gownTris, axis, mid + 0.006, ankle[1] - 0.005, hip[1] - 0.06);
+      this.puff.update(
+        P,
+        this.sleeveSides.map((s) => ({ verts: s.verts, shoulder: this.center(s.shoulder), elbow: this.center(s.elbow) })),
+      );
+    } else {
+      this.belt.update(P, this.hipTris, axis, mid, half);
+      this.buckle.position.set(0, mid, hip[2] + this.belt.front + 0.003);
+    }
 
     // olhos: esfera no lugar da esfera auxiliar do MakeHuman
     this.eyeIdx.forEach((idx, i) => {
@@ -577,7 +936,27 @@ export class AvatarModel {
       this.eyeMat.needsUpdate = true;
     }
     this.updateBrows(P, this.skinGeo.attributes.normal.array as Float32Array, a);
+    // (depois das normais: a touca usa as da pele)
     this.hair.update(a, P, this.neutral(a.female), this.skinColor);
+  }
+
+  /** aperta o corpete em volta do centro de cada faixa de altura */
+  private applyCinch(P: Float32Array) {
+    const cz = new Map<number, [number, number]>();
+    for (const { v, slab } of this.cinch) {
+      const z = P[v * 3 + 2], e = cz.get(slab);
+      if (!e) cz.set(slab, [z, z]);
+      else {
+        e[0] = Math.min(e[0], z);
+        e[1] = Math.max(e[1], z);
+      }
+    }
+    for (const { v, w, slab } of this.cinch) {
+      const [z0, z1] = cz.get(slab)!;
+      const k = 1 - 0.075 * w;
+      P[v * 3] *= k;
+      P[v * 3 + 2] = (z0 + z1) / 2 + (P[v * 3 + 2] - (z0 + z1) / 2) * k;
+    }
   }
 
   private neutrals: Record<string, Float32Array> = {};
