@@ -8,6 +8,8 @@
  */
 import * as THREE from "three";
 import type { Avatar } from "@/lib/avatar";
+import { CABELO_URL } from "./arquivos";
+import { magic } from "./corpo";
 
 export const HAIR_RGB = [0xb8904f, 0x4e321f, 0x15110e] as const;
 /** variações de mecha lado a lado na textura (igual a scripts/cabelo.mts) */
@@ -33,7 +35,7 @@ export interface HairData {
 
 let loading: Promise<HairData> | null = null;
 
-export function loadHair(url = "/personagem/cabelo.bin"): Promise<HairData> {
+export function loadHair(url = CABELO_URL): Promise<HairData> {
   loading ??= fetch(url)
     .then((r) => {
       if (!r.ok) throw new Error("cabelo.bin não encontrado");
@@ -81,6 +83,7 @@ function cardNormals(pos: Float32Array, index: Uint16Array, c: number[]): Float3
 
 export function parseHair(buf: ArrayBuffer): HairData {
   const dv = new DataView(buf);
+  if (magic(buf) !== "MHH2") throw new Error(`cabelo.bin em formato desconhecido (${magic(buf)})`);
   const headLen = dv.getUint32(4, true);
   const header = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 8, headLen - 8)).replace(/\0+$/, "")) as Record<
     string,

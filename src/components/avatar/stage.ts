@@ -139,7 +139,7 @@ export class AvatarStage {
     this.resize();
     if (interactive) this.bindInput(zoom);
 
-    this.ready = Promise.all([loadCorpo(), loadHair().catch(() => null)]).then(([corpo, hair]) => {
+    this.ready = Promise.all([loadCorpo(), loadHair().catch((e) => (console.error("cabelo não carregou:", e), null))]).then(([corpo, hair]) => {
       if (this.disposed) return;
       this.model = new AvatarModel(corpo, new HairSet(hair));
       this.pivot.add(this.model.group);

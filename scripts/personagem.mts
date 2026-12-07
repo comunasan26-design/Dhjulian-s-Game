@@ -16,6 +16,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { along, dressOpen } from "../src/components/avatar/molde.ts";
 import { makeHair, type Head } from "./cabelo.mts";
 
 const COMMIT = "a8bc2d54ff0ac92e78ff71431b1023eda42bf482";
@@ -168,7 +169,7 @@ function seg(p: V3, a: V3, b: V3): [number, number] {
 }
 
 /** Regiões da roupa (por face da malha "tights", a roupa colante do MakeHuman). */
-export const REGION = { none: 0, top: 1, pants: 2, boots: 3, belt: 4 } as const;
+export const REGION = { none: 0, top: 1, pants: 2, boots: 3, belt: 4, sleeve: 5 } as const;
 
 function joints(base: Base): Record<string, V3> {
   const out: Record<string, V3> = {};
@@ -183,7 +184,7 @@ function joints(base: Base): Record<string, V3> {
 }
 
 /**
- * Classifica cada face da roupa colante: túnica (tronco e mangas), cinto, calça e botas.
+ * Classifica cada face da roupa colante: tronco (corpete/colete), mangas, cinto, calça e botas.
  * O pescoço fica de fora (decote). Usa a distância aos "ossos" (juntas do MakeHuman) da malha neutra.
  */
 function tightsRegions(base: Base, J: Record<string, V3>): Uint8Array {
@@ -204,7 +205,7 @@ function tightsRegions(base: Base, J: Record<string, V3>): Uint8Array {
     const shin = seg(c, J[`${s}-knee`], J[`${s}-ankle`]);
     const foot = Math.min(seg(c, J[`${s}-ankle`], J[`${s}-foot-1`])[0], seg(c, J[`${s}-foot-1`], J[`${s}-foot-2`])[0]);
     const leg = Math.min(thigh[0], shin[0], foot);
-    if (arm < torso && arm < leg) out[k] = REGION.top;
+    if (arm < torso && arm < leg) out[k] = REGION.sleeve;
     // (do cinto para cima é sempre túnica: nada de pedaço da calça aparecendo acima do cinto nas costas e nos lados)
     else if ((leg < torso - 0.004 && c[1] < belt[0]) || c[1] < y("pelvis") - 0.03) {
       out[k] = foot <= Math.min(thigh[0], shin[0]) || (shin[0] <= thigh[0] && shin[1] > 0.32) ? REGION.boots : REGION.pants;
@@ -239,7 +240,7 @@ function snapNeckline(base: Base, J: Record<string, V3>, regions: Uint8Array) {
   const fs = base.groups.get("helper-tights")!;
   const acc = new Map<number, [number, number, number, number]>();
   fs.forEach((f, k) => {
-    if (regions[k] !== REGION.top) return;
+    if (regions[k] === REGION.none) return;
     const c: V3 = [0, 0, 0];
     for (const i of f) for (let q = 0; q < 3; q++) c[q] += base.pos[i * 3 + q] / f.length;
     if (!neckZone(c, J)) return;
@@ -263,11 +264,19 @@ function snapNeckline(base: Base, J: Record<string, V3>, regions: Uint8Array) {
  * Faces do corpo escondidas pela roupa (não são desenhadas): todos os vértices perto de um vértice da roupa
  * cujas faces vizinhas são todas mantidas (assim a borda do decote e dos punhos continua com pele por baixo).
  */
-function hiddenBody(base: Base, regions: Uint8Array): Uint8Array {
+function hiddenBody(base: Base, regions: Uint8Array, J: Record<string, V3>, female: boolean): Uint8Array {
   const tights = base.groups.get("helper-tights")!;
   const ok = new Map<number, boolean>();
+  // no vestido, o decote e os antebraços ficam de fora (com folga: a pele continua embaixo da beira da roupa)
+  const open = (i: number, sleeve: boolean) => {
+    if (!female) return false;
+    const p = [base.pos[i * 3], base.pos[i * 3 + 1], base.pos[i * 3 + 2]];
+    const s = p[0] >= 0 ? "l" : "r";
+    return dressOpen(p, sleeve, sleeve ? along(p, J[`${s}-shoulder`], J[`${s}-elbow`]) : 0, 0.02);
+  };
   tights.forEach((f, k) => {
-    for (const i of f) ok.set(i, (ok.get(i) ?? true) && regions[k] !== REGION.none);
+    const r = regions[k];
+    for (const i of f) ok.set(i, (ok.get(i) ?? true) && r !== REGION.none && !((r === REGION.top || r === REGION.sleeve) && open(i, r === REGION.sleeve)));
   });
   const tv = [...ok.entries()].filter(([, v]) => v).map(([i]) => i);
   const anyT = [...ok.keys()];
@@ -328,19 +337,22 @@ function rayZ(base: Base, tris: number[][], x: number, y: number): [number, numb
 
 // ------------------------------------------------------------------ saída
 
-const KEEP = ["body", "helper-tights", "helper-l-eye", "helper-r-eye", "helper-l-eyelashes-1", "helper-l-eyelashes-2", "helper-r-eyelashes-1", "helper-r-eyelashes-2"];
+const KEEP = ["body", "body-f", "helper-tights", "helper-l-eye", "helper-r-eye", "helper-l-eyelashes-1", "helper-l-eyelashes-2", "helper-r-eyelashes-1", "helper-r-eyelashes-2"];
 /** pontos de cada sobrancelha */
 const BROW_POINTS = 12;
 /** juntas que o editor usa (centro = média dos 8 vértices de cada uma) */
-const JOINTS = ["head", "head-2", "neck", "l-eye", "r-eye", "pelvis", "spine-1", "l-shoulder", "r-shoulder", "l-hand", "r-hand", "l-upper-leg", "l-knee", "l-ankle", "r-ankle"];
+const JOINTS = ["head", "head-2", "neck", "l-eye", "r-eye", "pelvis", "spine-1", "l-shoulder", "r-shoulder", "l-elbow", "r-elbow", "l-hand", "r-hand", "l-upper-leg", "l-knee", "l-ankle", "r-ankle"];
 
 async function main() {
   const base = await loadBase();
   const tg = await targets();
   const J = joints(base);
   const regions = tightsRegions(base, J);
-  const hidden = hiddenBody(base, regions);
-  base.groups.set("body", base.groups.get("body")!.filter((_, k) => !hidden[k]));
+  // pele: "body" aparece nos dois sexos; "body-f" só no vestido (decote e antebraços)
+  const hidden = hiddenBody(base, regions, J, false), hiddenF = hiddenBody(base, regions, J, true);
+  const allBody = base.groups.get("body")!;
+  base.groups.set("body", allBody.filter((_, k) => !hidden[k]));
+  base.groups.set("body-f", allBody.filter((_, k) => hidden[k] && !hiddenF[k]));
   const tights = base.groups.get("helper-tights")!;
   const order = tights.map((_, k) => k).filter((k) => regions[k] !== REGION.none).sort((a, b) => regions[a] - regions[b]);
   base.groups.set("helper-tights", order.map((k) => tights[k]));
@@ -392,7 +404,7 @@ async function main() {
     header.groups[g.replace("helper-", "")] = { off: push(idx), faces: fs.length };
   }
   let tris = 0;
-  for (const g of ["body", "helper-tights", "helper-l-eyelashes-1", "helper-l-eyelashes-2", "helper-r-eyelashes-1", "helper-r-eyelashes-2"]) {
+  for (const g of ["body", "body-f", "helper-tights", "helper-l-eyelashes-1", "helper-l-eyelashes-2", "helper-r-eyelashes-1", "helper-r-eyelashes-2"]) {
     tris += parts[g].reduce((s, f) => s + (f.length === 4 ? 2 : 1), 0);
   }
   // pestanas: (u ao longo da pálpebra, v da raiz à ponta) para a textura de fios
@@ -503,7 +515,8 @@ async function main() {
     return at;
   };
   const TRIS = [3000, 4600, 5600, 6600];
-  for (const female of [false, true]) {
+  // (SEM_CABELO=1: só o corpo, para testar a roupa rápido; o cabelo antigo deixa de servir se os vértices mudarem)
+  for (const female of process.env.SEM_CABELO ? [] : [false, true]) {
     const P = Float32Array.from(pos);
     for (const [i, d] of remapT(tg[female ? "female" : "male"])) for (let k = 0; k < 3; k++) P[i * 3 + k] += d[k];
     let min = Infinity;
@@ -535,7 +548,7 @@ async function main() {
     const neck = pj("neck");
     const bodyV = [...new Set(parts.body.flat())];
     const headV = bodyV.filter((v) => P[v * 3 + 1] > neck[1] - 0.04);
-    const torsoV = [...new Set(parts["helper-tights"].filter((_, k) => tightsRegion[k] === REGION.top || tightsRegion[k] === REGION.belt).flat())];
+    const torsoV = [...new Set(parts["helper-tights"].filter((_, k) => tightsRegion[k] === REGION.top || tightsRegion[k] === REGION.belt || tightsRegion[k] === REGION.sleeve).flat())];
     const top = Math.max(...headV.map((v) => P[v * 3 + 1]));
     const head: Head = { P, N, faces: parts.body, head: headV, collide: [...headV, ...torsoV], ears, eye, top: [0, top, 0], neck, female };
     for (let size = 0; size < 4; size++) {
@@ -556,7 +569,7 @@ async function main() {
       console.log(`cabelo ${key}: ${m.index.length / 3} triângulos em fitas + ${m.cap.length / 3} da touca (${((Date.now() - t0) / 1000).toFixed(1)} s)`);
     }
   }
-  {
+  if (!process.env.SEM_CABELO) {
     const json = new TextEncoder().encode(JSON.stringify(hairOut));
     const head = new Uint8Array(8 + json.length + ((4 - (json.length % 4)) % 4));
     head.set(new TextEncoder().encode("MHH2"), 0);
@@ -570,12 +583,20 @@ async function main() {
 
   const json = new TextEncoder().encode(JSON.stringify(header));
   const head = new Uint8Array(8 + json.length + ((4 - (json.length % 4)) % 4));
-  head.set(new TextEncoder().encode("MHC1"), 0);
+  head.set(new TextEncoder().encode("MHC2"), 0);
   new DataView(head.buffer).setUint32(4, head.length, true);
   head.set(json, 8);
   mkdirSync(OUT, { recursive: true });
   const file = Buffer.concat([head, ...chunks]);
   writeFileSync(join(OUT, "corpo.bin"), file);
+  // endereços com a versão (hash do conteúdo): o navegador e a CDN nunca ficam com um arquivo antigo em cache
+  const ver = (f: string) => createHash("sha1").update(readFileSync(join(OUT, f))).digest("hex").slice(0, 10);
+  writeFileSync(
+    join(ROOT, "src/components/avatar/arquivos.ts"),
+    `// gerado por \`npm run personagem\` (não editar): endereços dos binários com a versão do conteúdo\n` +
+      `export const CORPO_URL = "/personagem/corpo.bin?v=${ver("corpo.bin")}";\n` +
+      `export const CABELO_URL = "/personagem/cabelo.bin?v=${ver("cabelo.bin")}";\n`,
+  );
   console.log(`corpo.bin: ${n} vértices, ${Object.keys(tg).length} targets, ${Math.round(file.length / 1024)} KB, ~${tris} triângulos (sem olhos/cabelo)`);
   for (const [g, v] of Object.entries(header.groups)) if (!g.startsWith("joint")) console.log(" ", g, v.faces, "faces");
 }
