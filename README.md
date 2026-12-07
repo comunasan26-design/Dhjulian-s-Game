@@ -90,7 +90,9 @@ voltar para um banco externo (PostgreSQL).
   até a outra chegar), preparadas por `scripts/boneca.py` a partir dos arquivos originais (malha única com corpo,
   roupa e cabelo, em pose T, e uma textura). O script separa o cabelo pela cor da textura, tira o enfeite do lado
   direito da cabeça (a rosa com o laço e as fitas; o do lado esquerdo fica: o buraco é tapado com cabelo, com a curva
-  da cabeça, e o enfeite e a sombra dele pintados na textura do cabelo em volta são repintados continuando os fios),
+  da cabeça, e o enfeite e a sombra dele pintados na textura do cabelo em volta são repintados continuando os fios;
+  a textura do remendo e da faixa em volta dele é pintada achatada num plano, com o tom do cabelo em volta e os fios
+  de cima descendo até os de baixo, na cor, no relevo e na rugosidade),
   baixa os braços (pose A), mede cintura, busto e pernas em fatias da malha (assim as deformações caem no mesmo
   lugar nas três), cria as deformações do editor como shape keys (busto, cintura, quadril e coxas, para menos e para
   mais), refaz o pescoço/ombros/alto das costas que o cabelo cobria (para os cabelos curto e médio: uma pele nova por
