@@ -22,7 +22,8 @@ O modelo vem como uma malha só (corpo, roupa e cabelo fundidos, em pose T) com 
   - as duas peças novas são pintadas por vértice com a pele em volta (a UV delas aponta para um ponto de pele lisa).
 O enfeite do lado direito da cabeça (a rosa, o laço e as fitas) sai; o do lado esquerdo fica. O buraco que ele
 deixa no cabelo é tapado com cabelo, e o que ele tinha pintado na textura do cabelo em volta (e a sombra) é repintado
-continuando os fios.
+continuando os fios. A textura do remendo e da faixa repintada em volta dele é pintada de novo num plano, a partir
+do cabelo de até 6 cm em volta: os fios de cima descem por ela até os de baixo, sem emenda com o cabelo do lado.
 Medidas e pontos que o navegador usa (olhos e pálpebras, para a íris e os monólidos; cor e alturas dos cortes do
 cabelo) vão em `extras` do nó "corpo".
 
@@ -314,16 +315,16 @@ def right_ornament(V, F, col, adj, hair):
     return orn
 
 
-def fill_holes(V, F, UV, gone, around, tex, redone):
+def fill_holes(V, F, gone, around):
     """
     Tapa os buracos que ficam quando as faces `gone` saem (o enfeite era colado no cabelo: não há cabelo embaixo
     dele). Para cada buraco: a triangulação da beira de menor área (feita no espaço: a beira é torta, e achatada num
     plano ela se cruzava; sem nenhuma corda que já seja aresta da malha), as arestas compridas de dentro divididas até
     ficarem do tamanho das da beira em volta, as diagonais das lascas trocadas (como em Delaunay), e os pontos de
     dentro levados para a esfera que passa pela cabeça em volta (a curva continua), mais a diferença da beira para
-    ela, espalhada para dentro (sem degrau). A textura vem de um pedaço limpo do cabelo `around` (patch_uv; fora dos
-    texels `redone`, os repintados).
-    Devolve os vértices novos (os da beira são os que já existem), as faces (índices em V + novos) e a UV de cada canto.
+    ela, espalhada para dentro (sem degrau); a esfera vem das faces de cabelo (`around`) em volta da beira.
+    Devolve os vértices novos (os da beira são os que já existem), as faces (índices em V + novos) e, para cada
+    remendo, (primeira face, última + 1, normal para fora) — a textura é feita depois (patch_texture).
     """
     keep = ~gone
     count = {}
@@ -351,21 +352,14 @@ def fill_holes(V, F, UV, gone, around, tex, redone):
             a = nxt[a][0]
         loops.append(loop)
     corner = V[F]
-    islands = uv_islands(F, UV, around & keep)
-    new_v, new_f, new_uv = [], [], []
+    new_v, new_f, parts = [], [], []
     for loop in loops:
         L = V[loop]
         n = len(loop)
-        # faces que ficam encostadas na beira (e as vizinhas delas): normal para fora, esfera e UV
+        # faces que ficam encostadas na beira (e as vizinhas delas): normal para fora e esfera
         ring = np.isin(F, loop).any(1) & keep
         ring2 = np.isin(F, np.unique(F[ring])).any(1) & keep & around
         P = V[np.unique(np.concatenate([F[ring2].ravel(), loop]))]
-        # a cor do cabelo em volta (já repintado), para a textura do remendo
-        Ht, Wt = tex.shape[:2]
-        band = np.zeros((Ht, Wt), bool)
-        for f in np.where(ring2)[0]:
-            band[uv_texels(UV[f], Wt, Ht)] = True
-        target = tex[band, :3].mean(0) if band.any() else np.median(tex[hairlike(tex[..., :3]), :3], 0)
         tri = corner[ring]
         nrm = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0]).sum(0)
         nrm /= np.linalg.norm(nrm)
@@ -513,16 +507,13 @@ def fill_holes(V, F, UV, gone, around, tex, redone):
         tris = np.array(tris)
         gid = np.concatenate([np.array(loop), len(V) + len(new_v) + np.arange(len(pos) - n)])
         new_v.extend(pos[n:])
-        uvp, how = patch_uv(pos, tris, nrm, V, F, UV, islands, tex, redone, target)
-        if uvp is None:
-            raise SystemExit("o remendo do buraco do enfeite não coube em nenhum pedaço de cabelo da textura")
         p3 = pos[tris]
         fn = np.cross(p3[:, 1] - p3[:, 0], p3[:, 2] - p3[:, 0])
+        parts.append((len(new_f), len(new_f) + len(tris), nrm))
         new_f.extend(gid[tris])
-        new_uv.extend(uvp[tris])
         print(f"buraco do enfeite: beira de {n}, {len(pos) - n} pontos dentro, {len(tris)} triângulos, "
-              f"esfera r={r if S is not None else 0:.3f}, virados para dentro {(fn @ nrm < 0).sum()}; textura: {how}")
-    return np.array(new_v).reshape(-1, 3), np.array(new_f, dtype=np.int64).reshape(-1, 3), np.array(new_uv).reshape(-1, 3, 2)
+              f"esfera r={r if S is not None else 0:.3f}, virados para dentro {(fn @ nrm < 0).sum()}")
+    return np.array(new_v).reshape(-1, 3), np.array(new_f, dtype=np.int64).reshape(-1, 3), parts
 
 
 def uv_texels(uv, W, H, grow=0.0):
@@ -727,7 +718,7 @@ def strand_dirs(lum, clean, ys, xs):
     return np.stack([np.cos(th), np.sin(th)], 1) * (have & (coh > 0.2))[:, None]
 
 
-def strand_inpaint(img, unknown, known, d, alpha=0.1):
+def strand_inpaint(img, unknown, known, d, alpha=0.1, iso_iters=400, iters=800):
     """
     img (H, W, C) com os pontos `unknown` preenchidos a partir dos `known`: primeiro pela média dos vizinhos
     (Laplace), depois sobretudo pela média dos dois vizinhos ao longo da direção d de cada ponto (os fios entram na
@@ -796,9 +787,9 @@ def strand_inpaint(img, unknown, known, d, alpha=0.1):
         return out
 
     stay_iso = (~iso[4]).astype(float)
-    for _ in range(400):
+    for _ in range(iso_iters):
         vals = step(iso, vals, stay_iso)
-    for _ in range(800):
+    for _ in range(iters):
         vals = step(mix, vals, keep)
     out = img.copy()
     out[ys, xs] = vals
@@ -812,33 +803,6 @@ def hairlike(rgb):
     return ok.reshape(rgb.shape[:-1])
 
 
-def uv_islands(F, UV, faces):
-    """pedaços contínuos da textura entre as faces `faces` (vizinhas por uma aresta com a mesma UV dos dois lados)"""
-    idx = np.where(faces)[0]
-    parent = list(range(len(idx)))
-
-    def root(i):
-        while parent[i] != i:
-            parent[i] = parent[parent[i]]
-            i = parent[i]
-        return i
-
-    seen = {}
-    for i, f in enumerate(idx):
-        for k in range(3):
-            a, b = F[f][k], F[f][(k + 1) % 3]
-            ua, ub = UV[f][k], UV[f][(k + 1) % 3]
-            if a > b:
-                a, b, ua, ub = b, a, ub, ua
-            key = (a, b, *np.round(np.concatenate([ua, ub]) * 1e5).astype(int))
-            if key in seen:
-                parent[root(i)] = root(seen[key])
-            else:
-                seen[key] = i
-    lab = np.array([root(i) for i in range(len(idx))])
-    return [idx[lab == r] for r in np.unique(lab)]
-
-
 def down_frame(n):
     """direções no plano de normal n: para o lado e para baixo (por onde o cabelo cai)"""
     t = np.array([0.0, 0.0, -1.0]) + n[2] * n
@@ -846,85 +810,402 @@ def down_frame(n):
     return np.cross(t, n), t
 
 
-def patch_uv(pos, tris, nrm, V, F, UV, islands, tex, avoid, target):
+PATCH_PAD = 4  # texels em volta de cada pedaço novo da textura (para o filtro e as versões menores dela)
+PATCH_RING = 0.06  # até onde (m, da beira do remendo) o cabelo em volta entra na pintura dele
+
+
+def patch_texture(m, tex, PV, PF, parts, gone, hair, adj, redone):
     """
-    UV do remendo num pedaço limpo de cabelo da textura, na escala da textura em volta (se não couber, um pouco
-    menor) e com o cabelo caindo para baixo como no resto: o remendo ganha fios e relevo de verdade (com a UV num
-    ponto só ele saía liso, um adesivo). Procura, nos pedaços de cabelo mais perto, os lugares onde o remendo inteiro
-    (e 2 texels em volta) cai só em texels de cabelo limpo (correlação pela FFT) e fica com o de cor média mais
-    perto de `target`, a do cabelo em volta do buraco (senão ele podia sair de uma parte na sombra, mais escura),
-    preferindo a escala maior; devolve a UV de cada vértice.
+    A textura dos remendos (fill_holes) como continuação do cabelo em volta. O remendo e o cabelo em volta dele (até
+    PATCH_RING da beira) são achatados no plano da cabeça ali, com "para baixo" na vertical, na densidade da textura
+    em volta; a cor, o relevo e a rugosidade do cabelo são copiados para esse plano (o relevo girado para as direções
+    do plano), e o remendo é pintado continuando os fios (strand_fill): o cabelo de cima desce por ele e encontra o
+    de baixo. A faixa em volta que repaint_stains repintou (lisa, sem fios) é pintada junto, e volta para o lugar
+    dela na textura; o remendo vai para um lugar livre (de preferência onde era o enfeite) e, se não couber inteiro
+    num lugar só, é dividido em partes que cabem (a pintura é uma só, então a divisão não aparece). Muda as imagens
+    do material; devolve a textura de cor nova e a UV de cada canto dos remendos.
     """
     H, W = tex.shape[:2]
-    # (cabelo limpo aqui inclui os vincos escuros entre os fios: sem eles o remendo saía de uma parte lisa e clara)
-    h, s, v = rgb_to_hsv(tex[..., :3])
-    ok = (h >= 15) & (h < 50) & (s <= 0.55) & (v >= 0.3) & ~avoid
-    s_p, t_p = down_frame(nrm)
-    ctr = pos.mean(0)
-    ab = np.stack([(pos - ctr) @ s_p, (pos - ctr) @ t_p], 1)
-    pa = ab[tris]
-    p_area = 0.5 * np.abs((pa[:, 1, 0] - pa[:, 0, 0]) * (pa[:, 2, 1] - pa[:, 0, 1]) - (pa[:, 1, 1] - pa[:, 0, 1]) * (pa[:, 2, 0] - pa[:, 0, 0])).sum()
-    cands = []
-    for faces in islands:
-        cor = V[F[faces]]
-        cr = np.cross(cor[:, 1] - cor[:, 0], cor[:, 2] - cor[:, 0])
-        area = 0.5 * np.linalg.norm(cr, axis=1).sum()
-        nI = cr.sum(0)
-        if area < 0.6 * p_area or np.linalg.norm(nI) < 1e-12:
-            continue
-        nI /= np.linalg.norm(nI)
-        if abs(nI[2]) > 0.85:
-            continue
-        cands.append((np.linalg.norm(cor.reshape(-1, 3).mean(0) - ctr), faces, nI))
-    cands.sort(key=lambda c: c[0])
-    best = None
-    for scale in (1.0, 0.8, 0.65, 0.5):
-        for dist, faces, nI in cands[:25]:
-            sI, tI = down_frame(nI)
-            cor = V[F[faces]].reshape(-1, 3)
-            cI = cor.mean(0)
-            M = np.stack([(cor - cI) @ sI, (cor - cI) @ tI, np.ones(len(cor))], 1)
-            J = np.linalg.lstsq(M, UV[faces].reshape(-1, 2), rcond=None)[0]
-            q = (ab @ J[:2]) * [W, H] * scale
-            lo = q.min(0) - 3
-            qq = q - lo
-            fw, fh = int(np.ceil(qq[:, 0].max() + 3)), int(np.ceil(qq[:, 1].max() + 3))
-            foot = np.zeros((fh, fw), bool)
-            for t in tris:
-                foot[uv_texels(qq[t] / [fw, fh], fw, fh, 2.0)] = True
-            uvI = UV[faces].reshape(-1, 2) * [W, H]
-            x0, y0 = np.floor(uvI.min(0)).astype(int)
-            x1, y1 = np.ceil(uvI.max(0)).astype(int)
-            x0, y0, x1, y1 = max(x0, 0), max(y0, 0), min(x1, W - 1), min(y1, H - 1)
-            if x1 - x0 + 1 < fw or y1 - y0 + 1 < fh:
-                continue
-            isl = np.zeros((H, W), bool)
-            for f in faces:
-                isl[uv_texels(UV[f], W, H)] = True
-            good = (isl & ok)[y0:y1 + 1, x0:x1 + 1]
-            gh, gw = good.shape
-            shape = (gh + fh, gw + fw)
-            ff = np.conj(np.fft.rfft2(foot, shape))
+    keep = ~gone
+    V2 = np.concatenate([m.V, PV])
+    occ = np.zeros((H, W), bool)
+    owner = np.full((H, W), -1)  # face com o centro do texel dentro (-2: mais de uma, UV sobreposta)
+    for f in np.where(keep)[0]:
+        occ[uv_texels(m.UV[f], W, H, 2.0)] = True
+        ys, xs = uv_texels(m.UV[f], W, H)
+        owner[ys, xs] = np.where(owner[ys, xs] == -1, f, -2)
+    spare = redone & ~occ
+    nmap = pixels(m.normal) if m.normal is not None else None
+    orm = pixels(m.orm) if m.orm is not None else None
+    maps = [tex, nmap, orm]  # cor, relevo, rugosidade/metal
+    c = m.V[m.F].mean(1)
+    fn = np.cross(m.V[m.F[:, 1]] - m.V[m.F[:, 0]], m.V[m.F[:, 2]] - m.V[m.F[:, 0]])
+    fn /= np.maximum(np.linalg.norm(fn, axis=1, keepdims=True), 1e-12)
+    PUV = np.zeros((len(PF), 3, 2))
+    for start, end, nrm in parts:
+        faces = PF[start:end]
+        rim = np.unique(faces[faces < len(m.V)])
+        side, down = down_frame(nrm)
+        ctr = V2[faces].reshape(-1, 3).mean(0)
+        # o cabelo em volta: faces de cabelo até PATCH_RING da beira, ligadas a ela por outras assim e viradas para fora
+        cand = np.where(keep & hair & (np.abs(c - ctr) < 0.25).all(1) & (fn @ nrm > 0.2))[0]
+        dist = np.linalg.norm(c[cand][:, None] - m.V[rim][None], axis=2).min(1)
+        near = set(cand[dist < PATCH_RING].tolist())
+        stack = [f for f in near if np.isin(m.F[f], rim).any()]
+        ring = set(stack)
+        while stack:
+            x = stack.pop()
+            for y in adj[x]:
+                if y in near and y not in ring:
+                    ring.add(y)
+                    stack.append(y)
+        if not ring:
+            raise SystemExit("remendo do enfeite sem cabelo em volta para continuar")
+        ring = np.array(sorted(ring, key=lambda f: -np.linalg.norm(c[f] - ctr)))  # (os de perto pintam por último)
+        P = m.V[m.F[ring]]
+        a3 = 0.5 * np.linalg.norm(np.cross(P[:, 1] - P[:, 0], P[:, 2] - P[:, 0]), axis=1).sum()
+        U = m.UV[ring] * [W, H]
+        a2 = 0.5 * np.abs((U[:, 1, 0] - U[:, 0, 0]) * (U[:, 2, 1] - U[:, 0, 1]) - (U[:, 1, 1] - U[:, 0, 1]) * (U[:, 2, 0] - U[:, 0, 0])).sum()
+        k = math.sqrt(a2 / a3)  # texels por metro
 
-            def corr(a):
-                return np.fft.irfft2(np.fft.rfft2(a, shape) * ff, shape)[: gh - fh + 1, : gw - fw + 1]
+        def flat(X):
+            return np.stack([(X - ctr) @ side, (X - ctr) @ down], -1) * k
 
-            valid = corr(~good) < 0.5
-            if not valid.any():
+        qp, qr = flat(V2[faces]), flat(P)
+        lo = np.minimum(qp.reshape(-1, 2).min(0), qr.reshape(-1, 2).min(0)) - PATCH_PAD - 2
+        qp, qr = qp - lo, qr - lo
+        cw, ch = (np.ceil(np.maximum(qp.reshape(-1, 2).max(0), qr.reshape(-1, 2).max(0))) + PATCH_PAD + 2).astype(int)
+
+        def raster(q, grow):
+            out = np.zeros((ch, cw), bool)
+            for t in q:
+                out[uv_texels(t / [cw, ch], cw, ch, grow)] = True
+            return out
+
+        # o cabelo em volta copiado para o plano
+        images = [np.zeros((ch, cw, 3)) for _ in maps]
+        known = np.zeros((ch, cw), bool)
+        fresh = np.zeros((ch, cw), bool)  # repintado por repaint_stains
+        who = np.full((ch, cw), -1)  # de que face (índice em ring) veio cada ponto
+        R = plane_normal_frames(P, m.UV[ring], side, down)
+        for i, (f, q, Rf) in enumerate(zip(ring, qr, R)):
+            ys, xs = uv_texels(q / [cw, ch], cw, ch, 0.7)
+            w = barycentric(q, np.stack([xs + 0.5, ys + 0.5], 1))
+            if w is None:
                 continue
-            # cor média do pedaço em cada lugar
-            crop = tex[y0:y1 + 1, x0:x1 + 1, :3] * good[..., None]
-            mean = np.stack([corr(crop[..., ch]) for ch in range(3)], -1) / foot.sum()
-            err = np.where(valid, np.linalg.norm(mean - target, axis=-1), np.inf)
-            vy, vx = np.unravel_index(int(np.argmin(err)), err.shape)
-            # (a escala menor deixa os fios mais grossos: só vale se a cor ficar bem mais perto)
-            score = err[vy, vx] + 0.1 * (1 - scale)
-            if best is None or score < best[0]:
-                best = (score, err[vy, vx], (qq + [x0 + vx, y0 + vy]) / [W, H], len(faces), dist, scale)
-    if best is None:
-        return None, "nenhum pedaço de cabelo coube"
-    _, e, uv, nf, dist, scale = best
-    return uv, f"pedaço de {nf} faces a {dist * 100:.0f} cm, escala {scale}, cor a {e:.3f} da de volta"
+            uv = w @ m.UV[f]
+            for img, out in zip(maps, images):
+                if img is not None:
+                    out[ys, xs] = sample(img[..., :3], uv)
+            if nmap is not None:
+                n = (images[1][ys, xs] * 2 - 1) @ Rf.T
+                images[1][ys, xs] = (n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9) + 1) / 2
+            fresh[ys, xs] = redone[np.clip((uv[:, 1] * H).astype(int), 0, H - 1), np.clip((uv[:, 0] * W).astype(int), 0, W - 1)]
+            known[ys, xs] = True
+            who[ys, xs] = i
+        core, foot = raster(qp, 0.0), raster(qp, PATCH_PAD)
+        valid = known | foot
+        unknown = grow_mask(foot | (fresh & known), 2) & valid
+        known &= ~unknown
+        d = canvas_dirs(images[0] @ np.array([0.3, 0.59, 0.11]), known, unknown)
+        images, lost = strand_fill(images, unknown, known, d)
+        if nmap is not None:
+            n = images[1] * 2 - 1
+            images[1] = (n / np.maximum(np.linalg.norm(n, axis=-1, keepdims=True), 1e-9) + 1) / 2
+        # a faixa repintada em volta volta para o lugar dela na textura
+        back = [put_back(img, canvas, valid, unknown & ~core, unknown & core, redone, owner, ring, qr, who, m.F, m.UV, conv)
+                for img, canvas, conv in zip(maps, images, (None, R, None)) if img is not None][0]
+        # o remendo vai para um lugar livre da textura, em partes se for preciso
+        pieces, todo = [], [np.arange(len(faces))]
+        while todo:
+            sel = todo.pop()
+            fp = raster(qp[sel], PATCH_PAD) & valid
+            rr, cc = np.nonzero(fp)
+            r0, c0 = rr.min(), cc.min()
+            fp = fp[r0:rr.max() + 1, c0:cc.max() + 1]
+            spot = free_spot(occ, spare, fp)
+            if spot is None:
+                if len(sel) == 1:
+                    raise SystemExit("o remendo do enfeite não coube em nenhum lugar livre da textura")
+                cen = qp[sel].mean(1)
+                ax = int(np.ptp(cen[:, 1]) > np.ptp(cen[:, 0]))
+                order = np.argsort(cen[:, ax], kind="stable")
+                todo += [sel[order[: len(sel) // 2]], sel[order[len(sel) // 2:]]]
+                continue
+            y, x = spot
+            occ[y:y + fp.shape[0], x:x + fp.shape[1]] |= fp
+            PUV[start + sel] = (qp[sel] + [x - c0, y - r0]) / [W, H]
+            for img, px in zip(maps, images):
+                if img is not None:
+                    put(img, px, fp, r0, c0, y, x, W, H)
+            pieces.append(len(sel))
+        print(f"textura do remendo: {unknown.sum()} texels pintados continuando os fios de até {PATCH_RING * 100:.0f} cm "
+              f"em volta ({lost} sem fio que chegasse), {back} da faixa repintada em volta refeitos, {k:.0f} texels/m, "
+              f"em {len(pieces)} lugar(es) livre(s) da textura")
+    m.base.pixels.foreach_set(tex.ravel())
+    if nmap is not None:
+        m.normal.pixels.foreach_set(nmap.ravel())
+    if orm is not None:
+        m.orm.pixels.foreach_set(orm.ravel())
+    return tex, PUV
+
+
+def put_back(img, canvas, valid, around, under, redone, owner, ring, qr, who, F, UV, R=None):
+    """
+    Grava a pintura do plano (canvas) de volta nos texels das faces do cabelo em volta (ring, cantos qr no plano)
+    que caem em `around` — ou em `under` (embaixo do remendo, no plano), se eram repintados. Só texels dessas faces
+    ou de nenhuma (a margem de uma ilha da UV), e só onde o ponto do plano veio (`who`) da própria face ou de uma
+    vizinha: onde duas camadas de cabelo caem no mesmo lugar do plano, a de baixo fica como estava (com a pintura da
+    de cima, o relevo das duas não batia e aparecia um risco). Com R, o relevo é girado de volta do plano para a UV
+    de cada face. Devolve quantos texels mudaram.
+    """
+    h2, w2 = img.shape[:2]
+    Hb, Wb = owner.shape
+    ch, cw = valid.shape
+    mine = np.zeros(len(UV), bool)
+    mine[ring] = True
+    done = np.zeros((h2, w2), bool)
+    for i, (f, q) in enumerate(zip(ring, qr)):
+        ys, xs = uv_texels(UV[f], w2, h2, 1.0)
+        p = np.stack([xs + 0.5, ys + 0.5], 1) / [w2, h2]
+        w = barycentric(UV[f], p)
+        if w is None:
+            continue
+        cp = w @ q
+        cy, cx = np.floor(cp[:, 1]).astype(int), np.floor(cp[:, 0]).astype(int)
+        inb = (cy >= 0) & (cy < ch) & (cx >= 0) & (cx < cw)
+        cy, cx = np.clip(cy, 0, ch - 1), np.clip(cx, 0, cw - 1)
+        by, bx = np.minimum((p[:, 1] * Hb).astype(int), Hb - 1), np.minimum((p[:, 0] * Wb).astype(int), Wb - 1)
+        o = owner[by, bx]
+        j = who[cy, cx]
+        same = (j >= 0) & np.isin(F[ring[np.maximum(j, 0)]], F[f]).any(1)
+        ok = (inb & (around[cy, cx] | (under[cy, cx] & redone[by, bx])) & ((o == -1) | ((o >= 0) & mine[np.maximum(o, 0)]))
+              & (same | ((j < 0) & (o == -1))))
+        if not ok.any():
+            continue
+        v = sample_known(canvas, valid, cp[ok][:, ::-1] - 0.5)
+        if R is not None:
+            n = (v * 2 - 1) @ np.linalg.inv(R[i]).T
+            v = (n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9) + 1) / 2
+        img[ys[ok], xs[ok], :3] = v
+        done[ys[ok], xs[ok]] = True
+    return int(done.sum())
+
+
+def plane_normal_frames(P, UVf, side, down):
+    """
+    Para cada triângulo (cantos P, UV UVf), a matriz que leva o relevo da textura dele (espaço tangente: x ao longo
+    de u, y ao longo de v, z a normal — como o three.js lê o mapa de relevo do glTF) para o do plano (x para o lado,
+    y para baixo). O mapa de relevo depende de como a UV está virada em cada pedaço; copiado sem girar, a luz ficava
+    errada.
+    """
+    e1, e2 = P[:, 1] - P[:, 0], P[:, 2] - P[:, 0]
+    N = np.cross(e1, e2)
+    N /= np.maximum(np.linalg.norm(N, axis=1, keepdims=True), 1e-12)
+    G = np.stack([np.stack([(e1 * e1).sum(1), (e1 * e2).sum(1)], 1), np.stack([(e1 * e2).sum(1), (e2 * e2).sum(1)], 1)], 1)
+    G += np.eye(2) * 1e-14
+
+    def grad(v):
+        ab = np.linalg.solve(G, np.stack([v[:, 1] - v[:, 0], v[:, 2] - v[:, 0]], 1)[..., None])[..., 0]
+        return ab[:, :1] * e1 + ab[:, 1:] * e2
+
+    def frame(T, B):
+        k = 1 / np.sqrt(np.maximum(np.maximum((T * T).sum(1), (B * B).sum(1)), 1e-20))[:, None]
+        return np.stack([T * k, B * k, N], -1)
+
+    src = frame(grad(UVf[..., 0]), grad(UVf[..., 1]))
+    dst = frame(side - (N @ side)[:, None] * N, down - (N @ down)[:, None] * N)
+    return np.linalg.solve(dst, src)
+
+
+def barycentric(q, p):
+    """coordenadas baricêntricas dos pontos p no triângulo q (2D); None se ele não tem área"""
+    v0, v1, v2 = q[1] - q[0], q[2] - q[0], p - q[0]
+    den = v0[0] * v1[1] - v1[0] * v0[1]
+    if abs(den) < 1e-12:
+        return None
+    b1 = (v2[:, 0] * v1[1] - v1[0] * v2[:, 1]) / den
+    b2 = (v0[0] * v2[:, 1] - v2[:, 0] * v0[1]) / den
+    return np.stack([1 - b1 - b2, b1, b2], 1)
+
+
+def sample(img, uv):
+    """cor da imagem (linhas de baixo para cima, como no Blender) em cada UV, com interpolação bilinear"""
+    h, w = img.shape[:2]
+    x = np.clip(uv[:, 0] * w - 0.5, 0, w - 1)
+    y = np.clip(uv[:, 1] * h - 0.5, 0, h - 1)
+    x0, y0 = np.minimum(np.floor(x).astype(int), w - 2), np.minimum(np.floor(y).astype(int), h - 2)
+    fx, fy = (x - x0)[:, None], (y - y0)[:, None]
+    return ((img[y0, x0] * (1 - fx) + img[y0, x0 + 1] * fx) * (1 - fy) + (img[y0 + 1, x0] * (1 - fx) + img[y0 + 1, x0 + 1] * fx) * fy)
+
+
+def canvas_dirs(lum, known, unknown):
+    """
+    Direção dos fios em cada ponto `unknown`: tensor de estrutura do brilho nos `known` em volta (janela de 13×13),
+    espalhado para dentro (Laplace) onde não há `known` perto, com um empurrão para baixo (o cabelo cai: onde os fios
+    em volta não dizem nada, eles descem). Unitária (coluna, linha), sempre descendo.
+    """
+    H, W = lum.shape
+    gx = np.zeros((H, W))
+    gy = np.zeros((H, W))
+    gx[:, 1:-1] = (lum[:, 2:] - lum[:, :-2]) / 2
+    gy[1:-1] = (lum[2:] - lum[:-2]) / 2
+    ok = known.copy()
+    ok[:, 1:-1] &= known[:, 2:] & known[:, :-2]
+    ok[1:-1] &= known[2:] & known[:-2]
+    ok[[0, -1]] = False
+    ok[:, [0, -1]] = False
+    ys, xs = np.nonzero(known | unknown)
+    cnt = box_sum(ok.astype(float), 6, ys, xs)
+    J = np.zeros((H, W, 3))
+    J[ys, xs] = np.stack([box_sum(a * ok, 6, ys, xs) for a in (gx * gx, gx * gy, gy * gy)], 1) / np.maximum(cnt, 1)[:, None]
+    have = np.zeros((H, W), bool)
+    have[ys, xs] = cnt >= 20
+    if have.any():
+        miss = (known | unknown) & ~have
+        J = strand_inpaint(J, miss, have, np.zeros((miss.sum(), 2)), iters=0, iso_iters=600)
+        bias = 0.15 * np.median(J[have][:, 0] + J[have][:, 2])
+    else:
+        bias = 1.0
+    uy, ux = np.nonzero(unknown)
+    Jxx, Jxy, Jyy = J[uy, ux, 0] + bias, J[uy, ux, 1], J[uy, ux, 2]
+    th = 0.5 * np.arctan2(2 * Jxy, Jxx - Jyy) + np.pi / 2
+    d = np.stack([np.cos(th), np.sin(th)], 1)
+    return d * np.where(d[:, 1] < 0, -1.0, 1.0)[:, None]
+
+
+def grow_mask(mask, r):
+    """a máscara crescida r texels (quadrado)"""
+    ys, xs = np.nonzero(np.ones_like(mask))
+    return (box_sum(mask.astype(float), r, ys, xs) > 0).reshape(mask.shape)
+
+
+def masked_blur(img, mask, r, passes=2):
+    """img borrada (média no quadrado de lado 2r + 1, `passes` vezes) só com os pontos `mask`; fora deles, igual"""
+    H, W = mask.shape
+    ys, xs = np.nonzero(np.ones_like(mask))
+    m = mask.astype(float)
+    cnt = np.maximum(box_sum(m, r, ys, xs).reshape(H, W), 1e-9)
+    out = img.copy()
+    for _ in range(passes):
+        new = np.stack([box_sum(out[..., ch] * m, r, ys, xs).reshape(H, W) for ch in range(img.shape[2])], -1) / cnt[..., None]
+        out = np.where(mask[..., None], new, out)
+    return out
+
+
+STRAND_RUN = 8  # texels de fio de onde strand_fill tira o desenho que leva para dentro
+
+
+def strand_fill(images, unknown, known, d):
+    """
+    Preenche os pontos `unknown` das imagens continuando os fios dos `known`. Cada imagem é separada em tom (ela
+    borrada) e desenho (o resto: os fios claros e escuros). O tom é preenchido pela média dos vizinhos e depois ao
+    longo dos fios (strand_inpaint), suave de um lado ao outro. O desenho é levado ao longo dos fios: de cada ponto,
+    anda pela direção d dele (para baixo e para cima) até os `known`, tira a média do desenho num trecho de fio dali
+    para dentro (STRAND_RUN texels: os fios, que vão nessa direção, ficam; um vinco ou uma mancha atravessada no
+    caminho não vem junto, ou viria tracejado) e mistura os dois lados pela distância (o fio que entra por cima sai
+    por baixo; a mistura mantém o contraste dos fios). Devolve as imagens e quantos pontos não acharam fio de nenhum
+    lado (esses ficam só com o tom).
+    """
+    H, W = unknown.shape
+    ys, xs = np.nonzero(unknown)
+    n = len(ys)
+    hits = []
+    for sgn in (1, -1):
+        alive = np.ones(n, bool)
+        at = np.full((n, 2), np.nan)
+        dist = np.zeros(n)
+        for step in range(1, 4 * max(H, W)):
+            if not alive.any():
+                break
+            a = np.where(alive)[0]
+            t = 0.5 * step
+            py, px = ys[a] + sgn * t * d[a, 1], xs[a] + sgn * t * d[a, 0]
+            iy, ix = np.rint(py).astype(int), np.rint(px).astype(int)
+            inb = (iy >= 0) & (iy < H) & (ix >= 0) & (ix < W)
+            hit = inb & known[np.clip(iy, 0, H - 1), np.clip(ix, 0, W - 1)]
+            at[a[hit]] = np.stack([py[hit], px[hit]], 1)
+            dist[a[hit]] = t
+            alive[a[hit | ~inb]] = False
+        hits.append((at, dist, sgn))
+    (at1, d1, _), (at2, d2, _) = hits
+    g1, g2 = ~np.isnan(at1[:, 0]), ~np.isnan(at2[:, 0])
+    w1 = np.where(g1 & g2, d2 / np.maximum(d1 + d2, 1e-9), g1.astype(float))
+    w2 = np.where(g1 & g2, d1 / np.maximum(d1 + d2, 1e-9), g2.astype(float))
+    norm = np.maximum(np.sqrt(w1 ** 2 + w2 ** 2), 1e-9)
+    out = []
+    for img in images:
+        tone = masked_blur(img, known, 3)
+        tone = strand_inpaint(tone, unknown, known, d, iso_iters=500, iters=200)
+        detail = img - tone
+        v = np.zeros((n, img.shape[2]))
+        for (at, _, sgn), w, g in zip(hits, (w1, w2), (g1, g2)):
+            acc, cnt = np.zeros((g.sum(), img.shape[2])), np.zeros(g.sum())
+            for t in range(STRAND_RUN):
+                p = at[g] + sgn * t * d[g][:, ::-1]
+                iy, ix = np.rint(p[:, 0]).astype(int), np.rint(p[:, 1]).astype(int)
+                inb = (iy >= 0) & (iy < H) & (ix >= 0) & (ix < W)
+                ok = inb & known[np.clip(iy, 0, H - 1), np.clip(ix, 0, W - 1)]
+                acc[ok] += sample_known(detail, known, p[ok])
+                cnt[ok] += 1
+            v[g] += w[g, None] * acc / np.maximum(cnt, 1)[:, None]
+        res = img.copy()
+        res[ys, xs] = tone[ys, xs] + v / norm[:, None]
+        out.append(res)
+    return out, int((~g1 & ~g2).sum())
+
+
+def sample_known(img, known, at):
+    """valor da imagem nos pontos at (linha, coluna), bilinear só entre os pontos `known` (o mais perto, se nenhum)"""
+    H, W = known.shape
+    y0, x0 = np.floor(at[:, 0]).astype(int), np.floor(at[:, 1]).astype(int)
+    fy, fx = at[:, 0] - y0, at[:, 1] - x0
+    acc = np.zeros((len(at), img.shape[2]))
+    wsum = np.zeros(len(at))
+    for oy, ox, w in ((0, 0, (1 - fy) * (1 - fx)), (0, 1, (1 - fy) * fx), (1, 0, fy * (1 - fx)), (1, 1, fy * fx)):
+        yy, xx = np.clip(y0 + oy, 0, H - 1), np.clip(x0 + ox, 0, W - 1)
+        w = w * known[yy, xx]
+        acc += img[yy, xx] * w[:, None]
+        wsum += w
+    iy, ix = np.clip(np.rint(at[:, 0]).astype(int), 0, H - 1), np.clip(np.rint(at[:, 1]).astype(int), 0, W - 1)
+    return np.where(wsum[:, None] > 1e-6, acc / np.maximum(wsum, 1e-6)[:, None], img[iy, ix])
+
+
+def free_spot(occ, spare, fp):
+    """canto (linha, coluna) onde a máscara fp cabe na textura sem encostar em `occ`, cobrindo o máximo de `spare`"""
+    H, W = occ.shape
+    fh, fw = fp.shape
+    if fh > H or fw > W:
+        return None
+    shape = (H + fh, W + fw)
+    ff = np.conj(np.fft.rfft2(fp, shape))
+
+    def corr(a):
+        return np.fft.irfft2(np.fft.rfft2(a, shape) * ff, shape)[: H - fh + 1, : W - fw + 1]
+
+    ok = corr(occ) < 0.5
+    if not ok.any():
+        return None
+    score = np.where(ok, corr(spare), -1)
+    y, x = np.unravel_index(int(np.argmax(score)), score.shape)
+    return int(y), int(x)
+
+
+def put(img, canvas, fp, r0, c0, y, x, W, H):
+    """grava os pontos fp do pedaço do plano (a partir de r0, c0) na imagem, com o canto em (y, x) da textura de cor"""
+    h2, w2 = img.shape[:2]
+    fh, fw = fp.shape
+    if (h2, w2) == (H, W):
+        rr, cc = np.nonzero(fp)
+        img[y + rr, x + cc, :3] = canvas[r0 + rr, c0 + cc]
+        return
+    yy, xx = np.meshgrid(np.arange(int(y * h2 / H), int(np.ceil((y + fh) * h2 / H))), np.arange(int(x * w2 / W), int(np.ceil((x + fw) * w2 / W))), indexing="ij")
+    yy, xx = yy.ravel(), xx.ravel()
+    ry = np.rint((yy + 0.5) * H / h2 - 0.5).astype(int) - y
+    rx = np.rint((xx + 0.5) * W / w2 - 0.5).astype(int) - x
+    ok = (ry >= 0) & (ry < fh) & (rx >= 0) & (rx < fw) & (yy < h2) & (xx < w2)
+    ok[ok] = fp[ry[ok], rx[ok]]
+    img[yy[ok], xx[ok], :3] = canvas[r0 + ry[ok], c0 + rx[ok]]
 
 
 # ---------------------------------------------------------------- pose: braços para baixo
@@ -1625,7 +1906,8 @@ def bake(quality, src):
     if orn.any():
         tex, redone = repaint_stains(m, tex, orn, hair)
         print(f"textura: {redone.sum()} pontos repintados (o enfeite pintado no cabelo em volta e o próprio enfeite)")
-        PV, PF, PUV = fill_holes(m.V, m.F, m.UV, orn, hair, tex, redone)
+        PV, PF, parts = fill_holes(m.V, m.F, orn, hair)
+        tex, PUV = patch_texture(m, tex, PV, PF, parts, orn, hair, adj, redone)
         keep = ~orn
         m.V = np.concatenate([m.V, PV])
         F = np.concatenate([m.F[keep], PF])
