@@ -85,16 +85,18 @@ voltar para um banco externo (PostgreSQL).
   (pálpebra dupla/monólidos), cor da íris (RGB), orelhas (normais/élficas), braços (masculino), busto, quadril, cintura
   e coxas (feminino) e a qualidade do modelo 3D (feminino: baixa, média ou alta, na aba Geral).
 - **Personagem feminina**: a boneca vitoriana comprada no Meshy, em três qualidades
-  (`public/personagem/boneca-baixa.glb` ~1,5 MB, `boneca-media.glb` ~3,4 MB e `boneca-alta.glb` ~6,2 MB: o mesmo modelo
+  (`public/personagem/boneca-baixa.glb` ~1,5 MB, `boneca-media.glb` ~3,4 MB e `boneca-alta.glb` ~6,1 MB: o mesmo modelo
   com mais triângulos e texturas de relevo maiores; só a escolhida é baixada, e trocar mostra o aviso de carregando
   até a outra chegar), preparadas por `scripts/boneca.py` a partir dos arquivos originais (malha única com corpo,
-  roupa e cabelo, em pose T, e uma textura). O script separa o cabelo pela cor da textura, baixa os braços (pose A),
-  mede cintura, busto e pernas em fatias da malha (assim as deformações caem no mesmo lugar nas três), cria as deformações do editor como
-  shape keys (busto, cintura, quadril e coxas, para menos e para mais), refaz o pescoço/ombros/alto das costas que o
-  cabelo cobria (para os cabelos curto e médio: uma pele nova por cima dos furos, que some em degradê sobre a pele em
-  volta e esconde as sombras de cabelo pintadas na textura; a beira dos furos e a da roupa que encosta nela vão para
-  baixo dela, e as pontas de mecha soltas que estavam no corpo passam para o cabelo), gera as orelhas de elfo e mede
-  olhos, íris e pálpebras. No navegador
+  roupa e cabelo, em pose T, e uma textura). O script separa o cabelo pela cor da textura, tira o enfeite do lado
+  direito da cabeça (a rosa com o laço e as fitas; o do lado esquerdo fica: o buraco é tapado com cabelo, com a curva
+  da cabeça, e o enfeite e a sombra dele pintados na textura do cabelo em volta são repintados continuando os fios),
+  baixa os braços (pose A), mede cintura, busto e pernas em fatias da malha (assim as deformações caem no mesmo
+  lugar nas três), cria as deformações do editor como shape keys (busto, cintura, quadril e coxas, para menos e para
+  mais), refaz o pescoço/ombros/alto das costas que o cabelo cobria (para os cabelos curto e médio: uma pele nova por
+  cima dos furos, que some em degradê sobre a pele em volta e esconde as sombras de cabelo pintadas na textura; a
+  beira dos furos e a da roupa que encosta nela vão para baixo dela, e as pontas de mecha soltas que estavam no corpo
+  passam para o cabelo), gera as orelhas de elfo e mede olhos, íris e pálpebras. No navegador
   (`src/components/avatar/boneca.ts`) as deformações são somadas na CPU; o cabelo é cortado no shader pela altura (os
   quatro tamanhos) e recolorido a partir do brilho da textura (loiro é a cor original); a íris azul da textura vira a
   cor escolhida; nos monólidos a pálpebra é redesenhada mais baixa e sem o vinco. Se uma qualidade não carregar, volta

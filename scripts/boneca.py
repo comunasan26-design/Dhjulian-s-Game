@@ -20,6 +20,9 @@ O modelo vem como uma malha só (corpo, roupa e cabelo fundidos, em pose T) com 
     curto e médio, por cima dos furos e, em degradê (alfa por vértice), da pele em volta;
   - "orelhas": orelhas de elfo, que atravessam o cabelo;
   - as duas peças novas são pintadas por vértice com a pele em volta (a UV delas aponta para um ponto de pele lisa).
+O enfeite do lado direito da cabeça (a rosa, o laço e as fitas) sai; o do lado esquerdo fica. O buraco que ele
+deixa no cabelo é tapado com cabelo, e o que ele tinha pintado na textura do cabelo em volta (e a sombra) é repintado
+continuando os fios.
 Medidas e pontos que o navegador usa (olhos e pálpebras, para a íris e os monólidos; cor e alturas dos cortes do
 cabelo) vão em `extras` do nó "corpo".
 
@@ -256,6 +259,672 @@ def hair_tips(V, F, col, adj, hair, holes):
     np.minimum.at(comp_near, lab[idx], near)
     tip = (comp_area < 0.001) & (comp_near < 0.015)
     return blond & tip[np.maximum(lab, 0)]
+
+
+def right_ornament(V, F, col, adj, hair):
+    """
+    O enfeite do lado direito da cabeça (x < 0: a rosa, o laço e as fitas penduradas), que sai; o do lado esquerdo
+    fica. Começa no maior pedaço vermelho desse lado (a rosa, e os pedaços vermelhos colados nela: não o vermelho
+    escuro do contorno do olho) e cresce pelas faces vermelhas ou escuras (o laço e as fitas, verde-oliva bem
+    escuro) que não são cabelo; leva junto as ilhas pequenas cercadas só por ele (as manchas claras pintadas nas fitas)
+    e os pedacinhos que não são cabelo cercados só por ele e pelo cabelo (as beiradas rosadas das pétalas).
+    """
+    h, s, v = rgb_to_hsv(col)
+    c = V[F].mean(1)
+    side = c[:, 0] < -0.02
+    red = ((h > 330) | (h < 12)) & (s > 0.45) & (v > 0.15) & (c[:, 2] > 1.4) & side
+    lab, k = components(red, adj)
+    if not k:
+        return np.zeros(len(F), bool)
+    big = np.argmax(np.bincount(lab[lab >= 0]))
+    ctr = c[lab == big].mean(0)
+    seed = np.zeros(len(F), bool)
+    for comp in range(k):
+        sel = lab == comp
+        if np.linalg.norm(c[sel].mean(0) - ctr) < 0.05:
+            seed |= sel
+    grow = (red | (~hair & (v < 0.42))) & side & (c[:, 2] > 1.15)
+    orn = seed.copy()
+    stack = list(np.where(seed)[0])
+    while stack:
+        x = stack.pop()
+        for y in adj[x]:
+            if grow[y] and not orn[y]:
+                orn[y] = True
+                stack.append(y)
+    lab, k = components(~orn, adj)
+    for comp in range(k):
+        sel = np.where(lab == comp)[0]
+        if len(sel) >= 200:
+            continue
+        border = {y for x in sel for y in adj[x] if lab[y] != comp}
+        if border and all(orn[y] for y in border):
+            orn[sel] = True
+    # e os pedacinhos que não são cabelo (beiradas rosadas das pétalas) entre ele e o cabelo
+    lab, k = components(~hair & ~orn, adj)
+    for comp in range(k):
+        sel = np.where(lab == comp)[0]
+        if len(sel) >= 50:
+            continue
+        border = {y for x in sel for y in adj[x] if lab[y] != comp}
+        if any(orn[y] for y in border) and all(orn[y] or hair[y] for y in border):
+            orn[sel] = True
+    # (de longe do rosto: se pegar algo perto do meio da cabeça, a escolha errou)
+    assert c[orn, 0].max() < -0.07, "o enfeite chegou perto do rosto"
+    return orn
+
+
+def fill_holes(V, F, UV, gone, around, tex, redone):
+    """
+    Tapa os buracos que ficam quando as faces `gone` saem (o enfeite era colado no cabelo: não há cabelo embaixo
+    dele). Para cada buraco: a triangulação da beira de menor área (feita no espaço: a beira é torta, e achatada num
+    plano ela se cruzava; sem nenhuma corda que já seja aresta da malha), as arestas compridas de dentro divididas até
+    ficarem do tamanho das da beira em volta, as diagonais das lascas trocadas (como em Delaunay), e os pontos de
+    dentro levados para a esfera que passa pela cabeça em volta (a curva continua), mais a diferença da beira para
+    ela, espalhada para dentro (sem degrau). A textura vem de um pedaço limpo do cabelo `around` (patch_uv; fora dos
+    texels `redone`, os repintados).
+    Devolve os vértices novos (os da beira são os que já existem), as faces (índices em V + novos) e a UV de cada canto.
+    """
+    keep = ~gone
+    count = {}
+    for f in range(len(F)):
+        for k in range(3):
+            e = (min(F[f][k], F[f][(k + 1) % 3]), max(F[f][k], F[f][(k + 1) % 3]))
+            count.setdefault(e, [0, 0])[0 if keep[f] else 1] += 1
+    # meias-arestas da beira, no sentido das faces que ficam (a malha nova anda ao contrário)
+    nxt = {}
+    for f in np.where(keep)[0]:
+        for k in range(3):
+            a, b = F[f][k], F[f][(k + 1) % 3]
+            if count[(min(a, b), max(a, b))] == [1, 1]:
+                nxt.setdefault(a, []).append(b)
+    if any(len(b) != 1 for b in nxt.values()):
+        raise SystemExit("beira do buraco do enfeite com vértice repetido: tapar à mão")
+    loops, seen = [], set()
+    for a0 in nxt:
+        if a0 in seen:
+            continue
+        loop, a = [], a0
+        while a not in seen:
+            seen.add(a)
+            loop.append(a)
+            a = nxt[a][0]
+        loops.append(loop)
+    corner = V[F]
+    islands = uv_islands(F, UV, around & keep)
+    new_v, new_f, new_uv = [], [], []
+    for loop in loops:
+        L = V[loop]
+        n = len(loop)
+        # faces que ficam encostadas na beira (e as vizinhas delas): normal para fora, esfera e UV
+        ring = np.isin(F, loop).any(1) & keep
+        ring2 = np.isin(F, np.unique(F[ring])).any(1) & keep & around
+        P = V[np.unique(np.concatenate([F[ring2].ravel(), loop]))]
+        # a cor do cabelo em volta (já repintado), para a textura do remendo
+        Ht, Wt = tex.shape[:2]
+        band = np.zeros((Ht, Wt), bool)
+        for f in np.where(ring2)[0]:
+            band[uv_texels(UV[f], Wt, Ht)] = True
+        target = tex[band, :3].mean(0) if band.any() else np.median(tex[hairlike(tex[..., :3]), :3], 0)
+        tri = corner[ring]
+        nrm = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0]).sum(0)
+        nrm /= np.linalg.norm(nrm)
+        # esfera: |p|² = 2 p·c + (r² - |c|²)
+        A = np.concatenate([2 * P, np.ones((len(P), 1))], 1)
+        sol = np.linalg.lstsq(A, (P**2).sum(1), rcond=None)[0]
+        S, r = sol[:3], math.sqrt(max(sol[3] + sol[:3] @ sol[:3], 0.0))
+        if not (0.04 < r < 0.3) or (L.mean(0) - S) @ nrm < 0:
+            S = None
+        # triangulação de menor área (programação dinâmica sobre a beira); o sentido é o contrário do da beira
+        def area(i, k, j):
+            return 0.5 * np.linalg.norm(np.cross(L[k] - L[i], L[j] - L[i]))
+
+        def taken(i, j):
+            # a corda i-j (não a beira) já é aresta da malha que fica: o remendo dobraria por cima dela
+            if j - i == 1 or (i, j) == (0, n - 1):
+                return False
+            a, b = loop[i], loop[j]
+            return count.get((min(a, b), max(a, b)), [0, 0])[0] > 0
+
+        W = np.zeros((n, n))
+        K = np.zeros((n, n), int)
+        for span in range(2, n):
+            for i in range(n - span):
+                j = i + span
+                best, bk = np.inf, -1
+                if not taken(i, j):
+                    for k in range(i + 1, j):
+                        w = W[i, k] + W[k, j] + area(i, k, j)
+                        if w < best:
+                            best, bk = w, k
+                W[i, j], K[i, j] = best, bk
+        if not np.isfinite(W[0, n - 1]):
+            raise SystemExit("o buraco do enfeite não tem como ser tapado sem dobrar a malha: tapar à mão")
+        tris, stack = [], [(0, n - 1)]
+        while stack:
+            i, j = stack.pop()
+            if j - i < 2:
+                continue
+            k = K[i, j]
+            tris.append([j, k, i])
+            stack += [(i, k), (k, j)]
+        # divide as arestas de dentro compridas. Cada ponto tem um tamanho (os da beira, o das arestas da beira dele;
+        # os novos, a média das pontas da aresta dividida), e a aresta mais comprida em relação às pontas é dividida ao
+        # meio, até todas ficarem perto do tamanho (com um tamanho só para tudo, as vizinhas de uma aresta comprida da
+        # beira nunca ficavam pequenas e o remendo virava milhares de lascas)
+        rim = np.linalg.norm(np.roll(L, -1, 0) - L, axis=1)
+        size = list((rim + np.roll(rim, 1)) / 2)
+        pos = [p for p in L]
+
+        def edge_map():
+            edges = {}
+            for t, (a, b, c) in enumerate(tris):
+                for u, v in ((a, b), (b, c), (c, a)):
+                    edges.setdefault((min(u, v), max(u, v)), []).append(t)
+            return edges
+
+        for _ in range(20000):
+            edges = edge_map()
+            inner = [(np.linalg.norm(pos[u] - pos[v]) * 2 / (size[u] + size[v]), u, v) for (u, v), ts in edges.items() if len(ts) == 2]
+            if not inner or max(inner)[0] < 1.3:
+                break
+            _, u, v = max(inner)
+            m = len(pos)
+            pos.append((pos[u] + pos[v]) / 2)
+            size.append((size[u] + size[v]) / 2)
+            for t in edges[(u, v)]:
+                a, b, c = tris[t]
+                # (a, b, c) com a aresta u-v: troca por dois, no mesmo sentido
+                for _ in range(3):
+                    if {a, b} == {u, v}:
+                        break
+                    a, b, c = b, c, a
+                tris[t] = [a, m, c]
+                tris.append([m, b, c])
+        else:
+            raise SystemExit("o remendo do buraco do enfeite não parou de dividir: tapar à mão")
+        pos = np.array(pos)
+
+        def angle(p, q, r):
+            e1, e2 = pos[q] - pos[p], pos[r] - pos[p]
+            return math.acos(np.clip(e1 @ e2 / max(np.linalg.norm(e1) * np.linalg.norm(e2), 1e-12), -1, 1))
+
+        def turned(T, x, y):
+            # o triângulo T girado para começar por x -> y (ou None, se ele não tem essa meia-aresta)
+            for _ in range(3):
+                if T[0] == x and T[1] == y:
+                    return T
+                T = [T[1], T[2], T[0]]
+            return None
+
+        def flip_all():
+            # troca a diagonal de dois triângulos vizinhos quando os ângulos do lado de fora somam mais de 180° (como
+            # numa triangulação de Delaunay): sem lascas finas. Nunca numa aresta que já exista (no remendo ou, entre
+            # dois pontos da beira, na malha que fica)
+            for _ in range(100):
+                edges = edge_map()
+                touched, made, flips = set(), set(), 0
+                for (u, v), ts in edges.items():
+                    if len(ts) != 2 or ts[0] in touched or ts[1] in touched:
+                        continue
+                    t1, t2 = ts
+                    if turned(tris[t1], u, v) is None:
+                        u, v = v, u
+                    T1, T2 = turned(tris[t1], u, v), turned(tris[t2], v, u)
+                    if T1 is None or T2 is None:
+                        continue
+                    a, b = T1[2], T2[2]
+                    e = (min(a, b), max(a, b))
+                    if a == b or e in edges or e in made:
+                        continue
+                    if a < n and b < n and count.get((min(loop[a], loop[b]), max(loop[a], loop[b])), [0, 0])[0] > 0:
+                        continue
+                    if angle(a, u, v) + angle(b, u, v) <= math.pi + 1e-9:
+                        continue
+                    tris[t1], tris[t2] = [u, b, a], [b, v, a]
+                    touched.update((t1, t2))
+                    made.add(e)
+                    flips += 1
+                if not flips:
+                    return
+
+        flip_all()
+        nb = [set() for _ in range(len(pos))]
+        for a, b, c in tris:
+            nb[a].update((b, c))
+            nb[b].update((a, c))
+            nb[c].update((a, b))
+        nb = [list(s) for s in nb]
+        inside = range(n, len(pos))
+        # pontos de dentro: alisados (média dos vizinhos) e levados para a esfera, com a diferença da beira espalhada
+        if S is not None:
+            off = np.zeros(len(pos))
+            off[:n] = np.linalg.norm(L - S, axis=1) - r
+            for _ in range(300):
+                for i in inside:
+                    off[i] = off[nb[i]].mean()
+        for _ in range(60):
+            for i in inside:
+                pos[i] = pos[nb[i]].mean(0)
+                if S is not None:
+                    d = pos[i] - S
+                    pos[i] = S + d / np.linalg.norm(d) * (r + off[i])
+        flip_all()
+        tris = np.array(tris)
+        gid = np.concatenate([np.array(loop), len(V) + len(new_v) + np.arange(len(pos) - n)])
+        new_v.extend(pos[n:])
+        uvp, how = patch_uv(pos, tris, nrm, V, F, UV, islands, tex, redone, target)
+        if uvp is None:
+            raise SystemExit("o remendo do buraco do enfeite não coube em nenhum pedaço de cabelo da textura")
+        p3 = pos[tris]
+        fn = np.cross(p3[:, 1] - p3[:, 0], p3[:, 2] - p3[:, 0])
+        new_f.extend(gid[tris])
+        new_uv.extend(uvp[tris])
+        print(f"buraco do enfeite: beira de {n}, {len(pos) - n} pontos dentro, {len(tris)} triângulos, "
+              f"esfera r={r if S is not None else 0:.3f}, virados para dentro {(fn @ nrm < 0).sum()}; textura: {how}")
+    return np.array(new_v).reshape(-1, 3), np.array(new_f, dtype=np.int64).reshape(-1, 3), np.array(new_uv).reshape(-1, 3, 2)
+
+
+def uv_texels(uv, W, H, grow=0.0):
+    """texels (linha, coluna; linhas de baixo para cima, como no Blender) com o centro dentro do triângulo de UV, ou a
+    até `grow` texels dele"""
+    p = uv * [W, H]
+    lo = np.floor(p.min(0) - grow).astype(int)
+    hi = np.ceil(p.max(0) + grow).astype(int)
+    xs, ys = np.meshgrid(np.arange(max(lo[0], 0), min(hi[0], W - 1) + 1), np.arange(max(lo[1], 0), min(hi[1], H - 1) + 1))
+    q = np.stack([xs.ravel() + 0.5, ys.ravel() + 0.5], 1)
+    d = np.full(len(q), -np.inf)
+    area = (p[1, 0] - p[0, 0]) * (p[2, 1] - p[0, 1]) - (p[1, 1] - p[0, 1]) * (p[2, 0] - p[0, 0])
+    if abs(area) < 1e-9:
+        return ys.ravel()[:0], xs.ravel()[:0]
+    for k in range(3):
+        a, b = p[k], p[(k + 1) % 3]
+        e = b - a
+        # distância (com sinal: positiva dentro) até a reta da aresta
+        s = (e[0] * (q[:, 1] - a[1]) - e[1] * (q[:, 0] - a[0])) / np.hypot(*e) * np.sign(area)
+        d = s if k == 0 else np.minimum(d, s)
+    ok = d >= -grow
+    return ys.ravel()[ok], xs.ravel()[ok]
+
+
+def repaint_stains(m, tex, gone, hair):
+    """
+    A textura do modelo foi pintada com o enfeite por cima: o cabelo em volta dele (até 3,5 cm) tem pedaços da rosa,
+    do laço e das fitas pintados na cor e no relevo, e a sombra marrom deles, que apareciam no lugar do enfeite tirado.
+    Nesses triângulos de cabelo (e na margem de 2 texels em volta, sem encostar nos de outros triângulos), os pontos
+    sem cor de cabelo, e os escuros colados neles, são repintados continuando os fios do cabelo limpo em volta
+    (strand_inpaint), na cor, no relevo e na rugosidade/metal. Os texels do próprio enfeite, que nenhum triângulo usa
+    mais, também: senão o escuro dele vazava no cabelo do lado nas versões menores da textura (as de longe).
+    Muda as imagens do material e devolve a textura de cor nova e os texels repintados.
+    """
+    H, W = tex.shape[:2]
+    c = m.V[m.F].mean(1)
+    oc = c[gone]
+    cand = np.where(hair & ~gone & (np.abs(c - oc.mean(0)) < 0.15).all(1))[0]
+    dmin = np.array([np.linalg.norm(oc - c[i], axis=1).min() for i in cand])
+    zone = cand[dmin < 0.035]
+    inside = np.zeros((H, W), bool)
+    margin = np.zeros((H, W), bool)
+    close = np.zeros((H, W), bool)
+    for f, dist in zip(cand, dmin):
+        if dist < 0.035:
+            inside[uv_texels(m.UV[f], W, H)] = True
+            margin[uv_texels(m.UV[f], W, H, 2.0)] = True
+        if dist < 0.02:
+            close[uv_texels(m.UV[f], W, H, 2.0)] = True
+    dead = np.zeros((H, W), bool)
+    for f in np.where(gone)[0]:
+        dead[uv_texels(m.UV[f], W, H, 2.0)] = True
+    dead &= ~inside
+    # os texels dos outros triângulos (com 1 texel de folga) não mudam: acha os que podem encostar pela caixa da UV
+    cell = 64
+    hot = np.zeros((H // cell + 2, W // cell + 2), bool)
+    ys, xs = np.nonzero(margin | dead)
+    hot[ys // cell, xs // cell] = True
+    sat = np.pad(hot.cumsum(0).cumsum(1), ((1, 0), (1, 0)))
+    uvp = m.UV * [W, H]
+    lo = np.clip(np.floor(uvp.min(1) / cell).astype(int) - 1, 0, hot.shape[1] - 1)
+    hi = np.clip(np.floor(uvp.max(1) / cell).astype(int) + 1, 0, hot.shape[1] - 1)
+    hits = sat[hi[:, 1] + 1, hi[:, 0] + 1] - sat[lo[:, 1], hi[:, 0] + 1] - sat[hi[:, 1] + 1, lo[:, 0]] + sat[lo[:, 1], lo[:, 0]]
+    other = np.zeros((H, W), bool)
+    is_zone = np.zeros(len(m.F), bool)
+    is_zone[zone] = True
+    for f in np.where((hits > 0) & ~is_zone & ~gone)[0]:
+        other[uv_texels(m.UV[f], W, H, 1.0)] = True
+    free = (margin | dead) & ~other
+    rgb = tex[..., :3]
+    stain = free & (~hairlike(rgb) | dead)
+    # a sombra do enfeite (cor de cabelo, mas mais escura que o cabelo limpo mais escuro) encostada nas manchas
+    v = rgb_to_hsv(rgb)[2]
+    lum = rgb @ np.array([0.3, 0.59, 0.11])
+    stain = flood(stain, free & (v < 0.58))
+    # e a sombra mais clara, até 2 cm dele: o cabelo que, na média de 9×9 texels, é mais escuro que o de longe
+    # (os vincos entre os fios são finos e somem na média; a sombra não)
+    base = inside & ~stain
+    ys, xs = np.nonzero(close & free)
+    shade = np.ones((H, W))
+    shade[ys, xs] = box_sum(v * base, 4, ys, xs) / np.maximum(box_sum(base.astype(float), 4, ys, xs), 1)
+    stain = flood(stain, close & free & (shade < 0.64))
+    # e as pintas escuras soltas (da sombra das folhas): mais escuras que o cabelo em volta e, ao longo do fio, mais
+    # escuras que ele para os dois lados (os vincos entre os fios são escuros ao longo do fio todo, e ficam)
+    rest = inside & free & ~stain
+    ys, xs = np.nonzero(rest)
+    near = box_sum(v * rest, 4, ys, xs) / np.maximum(box_sum(rest.astype(float), 4, ys, xs), 1)
+    dk = v[ys, xs] < near - 0.12
+    ys, xs = ys[dk], xs[dk]
+    d = strand_dirs(lum, rest, ys, xs)
+    ends = []
+    for sgn in (1, -1):
+        lighter = np.zeros(len(ys), bool)
+        for k in range(3, 8):
+            py = np.rint(ys + sgn * k * d[:, 1]).astype(int)
+            px = np.rint(xs + sgn * k * d[:, 0]).astype(int)
+            ok = (py >= 0) & (py < H) & (px >= 0) & (px < W)
+            py, px = np.clip(py, 0, H - 1), np.clip(px, 0, W - 1)
+            lighter |= ok & rest[py, px] & (v[py, px] > v[ys, xs] + 0.08)
+        ends.append(lighter)
+    dot = ends[0] & ends[1] & (np.abs(d).sum(1) > 0)
+    stain[ys[dot], xs[dot]] = True
+    # (e a franja dos traços, meio misturada)
+    grown = stain.copy()
+    grown[1:] |= stain[:-1]
+    grown[:-1] |= stain[1:]
+    grown[:, 1:] |= stain[:, :-1]
+    grown[:, :-1] |= stain[:, 1:]
+    stain = grown & free
+    clean = inside & free & ~stain
+    if not stain.any() or not clean.any():
+        return tex, stain
+    ys, xs = np.nonzero(stain)
+    d = strand_dirs(lum, clean, ys, xs)
+    tex = tex.copy()
+    tex[..., :3] = strand_inpaint(rgb, stain, clean, d)
+    m.base.pixels.foreach_set(tex.ravel())
+    # relevo e rugosidade/metal: o mesmo, na resolução de cada imagem
+    cy, cx = np.nonzero(clean)
+    for img, is_normal in ((m.normal, True), (m.orm, False)):
+        if img is None:
+            continue
+        px = pixels(img)
+        h2, w2 = px.shape[:2]
+        un = np.zeros((h2, w2), bool)
+        un[ys * h2 // H, xs * w2 // W] = True
+        kn = np.zeros((h2, w2), bool)
+        kn[cy * h2 // H, cx * w2 // W] = True
+        kn &= ~un
+        dd = np.zeros((h2, w2, 2))
+        dd[ys * h2 // H, xs * w2 // W] = d
+        uy, ux = np.nonzero(un)
+        px[..., :3] = strand_inpaint(px[..., :3], un, kn, dd[uy, ux])
+        if is_normal:
+            nv = px[uy, ux, :3] * 2 - 1
+            nv /= np.maximum(np.linalg.norm(nv, axis=1, keepdims=True), 1e-6)
+            px[uy, ux, :3] = (nv + 1) / 2
+        img.pixels.foreach_set(px.ravel())
+    return tex, stain
+
+
+def flood(seed, through):
+    """seed mais os pontos de `through` ligados a ela (vizinhança de 8) por dentro de `through`"""
+    H, W = seed.shape
+    out = seed.copy()
+    fy, fx = np.nonzero(seed)
+    while len(fy):
+        ny, nx = [], []
+        for dy in (-1, 0, 1):
+            for dx in (-1, 0, 1):
+                y2, x2 = fy + dy, fx + dx
+                ok = (y2 >= 0) & (y2 < H) & (x2 >= 0) & (x2 < W)
+                y2, x2 = y2[ok], x2[ok]
+                sel = through[y2, x2] & ~out[y2, x2]
+                out[y2[sel], x2[sel]] = True
+                ny.append(y2[sel])
+                nx.append(x2[sel])
+        fy, fx = np.concatenate(ny), np.concatenate(nx)
+    return out
+
+
+def box_sum(A, r, ys, xs):
+    """soma de A no quadrado de lado 2r + 1 em volta de cada ponto (ys, xs)"""
+    H, W = A.shape
+    S = np.zeros((H + 1, W + 1))
+    S[1:, 1:] = A.cumsum(0).cumsum(1)
+    y0, y1 = np.clip(ys - r, 0, H), np.clip(ys + r + 1, 0, H)
+    x0, x1 = np.clip(xs - r, 0, W), np.clip(xs + r + 1, 0, W)
+    return S[y1, x1] - S[y0, x1] - S[y1, x0] + S[y0, x0]
+
+
+def strand_dirs(lum, clean, ys, xs):
+    """
+    Direção dos fios (unitária, em texels: coluna, linha) em cada ponto (ys, xs): a de menor variação do brilho nos
+    texels limpos em volta (tensor de estrutura, na menor janela com texels limpos que bastem). (0, 0) onde não há
+    texels limpos perto ou eles não têm direção.
+    """
+    H, W = lum.shape
+    gx = np.zeros((H, W))
+    gy = np.zeros((H, W))
+    gx[:, 1:-1] = (lum[:, 2:] - lum[:, :-2]) / 2
+    gy[1:-1] = (lum[2:] - lum[:-2]) / 2
+    ok = clean.copy()
+    ok[:, 1:-1] &= clean[:, 2:] & clean[:, :-2]
+    ok[1:-1] &= clean[2:] & clean[:-2]
+    ok[[0, -1]] = False
+    ok[:, [0, -1]] = False
+    J = np.zeros((len(ys), 3))
+    have = np.zeros(len(ys), bool)
+    for r in (8, 16, 32, 64):
+        need = np.where(~have)[0]
+        if not len(need):
+            break
+        got = box_sum(ok.astype(float), r, ys[need], xs[need]) >= 40
+        need = need[got]
+        for j, a in enumerate((gx * gx, gx * gy, gy * gy)):
+            J[need, j] = box_sum(a * ok, r, ys[need], xs[need])
+        have[need] = True
+    # θ: a direção de maior variação; os fios vão a 90° dela
+    th = 0.5 * np.arctan2(2 * J[:, 1], J[:, 0] - J[:, 2]) + np.pi / 2
+    coh = np.sqrt((J[:, 0] - J[:, 2]) ** 2 + 4 * J[:, 1] ** 2) / np.maximum(J[:, 0] + J[:, 2], 1e-12)
+    return np.stack([np.cos(th), np.sin(th)], 1) * (have & (coh > 0.2))[:, None]
+
+
+def strand_inpaint(img, unknown, known, d, alpha=0.1):
+    """
+    img (H, W, C) com os pontos `unknown` preenchidos a partir dos `known`: primeiro pela média dos vizinhos
+    (Laplace), depois sobretudo pela média dos dois vizinhos ao longo da direção d de cada ponto (os fios entram na
+    mancha e continuam; alfa de Laplace junto, para não sobrar degrau de um fio para o outro). Pontos que não são nem
+    uma coisa nem outra (de outros pedaços da textura) não entram na conta. Devolve a imagem nova.
+    """
+    H, W, C = img.shape
+    if not known.any():
+        return img
+    ys, xs = np.nonzero(unknown)
+    n = len(ys)
+    idx = np.full((H, W), -1)
+    idx[ys, xs] = np.arange(n)
+    flat = img.reshape(-1, C).astype(np.float64)
+
+    def taps(py, px):
+        # cantos bilineares de (py, px): (linha da conta, coluna em vals ou -1, peso, valor conhecido)
+        y0, x0 = np.floor(py).astype(int), np.floor(px).astype(int)
+        fy, fx = py - y0, px - x0
+        out = []
+        for oy, ox, w in ((0, 0, (1 - fy) * (1 - fx)), (0, 1, (1 - fy) * fx), (1, 0, fy * (1 - fx)), (1, 1, fy * fx)):
+            yy, xx = y0 + oy, x0 + ox
+            inb = (yy >= 0) & (yy < H) & (xx >= 0) & (xx < W)
+            yy, xx = np.clip(yy, 0, H - 1), np.clip(xx, 0, W - 1)
+            j = np.where(inb, idx[yy, xx], -1)
+            kn = inb & known[yy, xx]
+            out.append((j, np.where((j >= 0) | kn, w, 0.0), np.where(kn[:, None], flat[yy * W + xx], 0.0)))
+        return out
+
+    def operator(groups):
+        # média ponderada dos cantos de cada grupo: (linhas, colunas, pesos) da parte desconhecida, o termo
+        # conhecido e se o ponto tem algum canto que conta
+        tot = sum(w for g in groups for _, w, _ in g)
+        rows, cols, ws = [], [], []
+        b = np.zeros((n, C))
+        for g in groups:
+            for j, w, val in g:
+                w = w / np.maximum(tot, 1e-12)
+                u = (j >= 0) & (w > 0)
+                rows.append(np.where(u)[0])
+                cols.append(j[u])
+                ws.append(w[u])
+                b += w[:, None] * val
+        return np.concatenate(rows), np.concatenate(cols), np.concatenate(ws), b, tot > 1e-9
+
+    iso = operator([taps(ys + dy, xs + dx + 0.0) for dy, dx in ((0, 1), (0, -1), (1, 0), (-1, 0))])
+    aniso = operator([taps(ys + d[:, 1], xs + d[:, 0]), taps(ys - d[:, 1], xs - d[:, 0])])
+    # mistura: (1 - alfa) ao longo do fio + alfa Laplace; sem fio, só Laplace; sem nada, fica
+    use = aniso[4] & (np.abs(d).sum(1) > 0)
+    a_ = np.where(use, 1 - alpha, 0.0)
+    i_ = np.where(use, alpha, 1.0) * iso[4]
+    mix = (
+        np.concatenate([aniso[0], iso[0]]),
+        np.concatenate([aniso[1], iso[1]]),
+        np.concatenate([aniso[2] * a_[aniso[0]], iso[2] * i_[iso[0]]]),
+        aniso[3] * a_[:, None] + iso[3] * i_[:, None],
+    )
+    keep = 1 - a_ - i_
+    vals = np.tile(np.median(flat[known.ravel()], 0), (n, 1))
+
+    def step(op, v, stay):
+        r, cl, w, b = op[:4]
+        out = b + v * stay[:, None]
+        for ch in range(C):
+            out[:, ch] += np.bincount(r, weights=w * v[cl, ch], minlength=n)
+        return out
+
+    stay_iso = (~iso[4]).astype(float)
+    for _ in range(400):
+        vals = step(iso, vals, stay_iso)
+    for _ in range(800):
+        vals = step(mix, vals, keep)
+    out = img.copy()
+    out[ys, xs] = vals
+    return out
+
+
+def hairlike(rgb):
+    """cor de cabelo loiro limpo (matiz 22–42, ou mais alaranjada só nos reflexos claros), não as tintas do enfeite"""
+    h, s, v = rgb_to_hsv(rgb.reshape(-1, 3))
+    ok = (((h >= 22) & (h < 42)) | ((h >= 15) & (h < 22) & (v > 0.75))) & (s >= 0.15) & (s <= 0.5) & (v >= 0.45)
+    return ok.reshape(rgb.shape[:-1])
+
+
+def uv_islands(F, UV, faces):
+    """pedaços contínuos da textura entre as faces `faces` (vizinhas por uma aresta com a mesma UV dos dois lados)"""
+    idx = np.where(faces)[0]
+    parent = list(range(len(idx)))
+
+    def root(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    seen = {}
+    for i, f in enumerate(idx):
+        for k in range(3):
+            a, b = F[f][k], F[f][(k + 1) % 3]
+            ua, ub = UV[f][k], UV[f][(k + 1) % 3]
+            if a > b:
+                a, b, ua, ub = b, a, ub, ua
+            key = (a, b, *np.round(np.concatenate([ua, ub]) * 1e5).astype(int))
+            if key in seen:
+                parent[root(i)] = root(seen[key])
+            else:
+                seen[key] = i
+    lab = np.array([root(i) for i in range(len(idx))])
+    return [idx[lab == r] for r in np.unique(lab)]
+
+
+def down_frame(n):
+    """direções no plano de normal n: para o lado e para baixo (por onde o cabelo cai)"""
+    t = np.array([0.0, 0.0, -1.0]) + n[2] * n
+    t /= np.linalg.norm(t)
+    return np.cross(t, n), t
+
+
+def patch_uv(pos, tris, nrm, V, F, UV, islands, tex, avoid, target):
+    """
+    UV do remendo num pedaço limpo de cabelo da textura, na escala da textura em volta (se não couber, um pouco
+    menor) e com o cabelo caindo para baixo como no resto: o remendo ganha fios e relevo de verdade (com a UV num
+    ponto só ele saía liso, um adesivo). Procura, nos pedaços de cabelo mais perto, os lugares onde o remendo inteiro
+    (e 2 texels em volta) cai só em texels de cabelo limpo (correlação pela FFT) e fica com o de cor média mais
+    perto de `target`, a do cabelo em volta do buraco (senão ele podia sair de uma parte na sombra, mais escura),
+    preferindo a escala maior; devolve a UV de cada vértice.
+    """
+    H, W = tex.shape[:2]
+    # (cabelo limpo aqui inclui os vincos escuros entre os fios: sem eles o remendo saía de uma parte lisa e clara)
+    h, s, v = rgb_to_hsv(tex[..., :3])
+    ok = (h >= 15) & (h < 50) & (s <= 0.55) & (v >= 0.3) & ~avoid
+    s_p, t_p = down_frame(nrm)
+    ctr = pos.mean(0)
+    ab = np.stack([(pos - ctr) @ s_p, (pos - ctr) @ t_p], 1)
+    pa = ab[tris]
+    p_area = 0.5 * np.abs((pa[:, 1, 0] - pa[:, 0, 0]) * (pa[:, 2, 1] - pa[:, 0, 1]) - (pa[:, 1, 1] - pa[:, 0, 1]) * (pa[:, 2, 0] - pa[:, 0, 0])).sum()
+    cands = []
+    for faces in islands:
+        cor = V[F[faces]]
+        cr = np.cross(cor[:, 1] - cor[:, 0], cor[:, 2] - cor[:, 0])
+        area = 0.5 * np.linalg.norm(cr, axis=1).sum()
+        nI = cr.sum(0)
+        if area < 0.6 * p_area or np.linalg.norm(nI) < 1e-12:
+            continue
+        nI /= np.linalg.norm(nI)
+        if abs(nI[2]) > 0.85:
+            continue
+        cands.append((np.linalg.norm(cor.reshape(-1, 3).mean(0) - ctr), faces, nI))
+    cands.sort(key=lambda c: c[0])
+    best = None
+    for scale in (1.0, 0.8, 0.65, 0.5):
+        for dist, faces, nI in cands[:25]:
+            sI, tI = down_frame(nI)
+            cor = V[F[faces]].reshape(-1, 3)
+            cI = cor.mean(0)
+            M = np.stack([(cor - cI) @ sI, (cor - cI) @ tI, np.ones(len(cor))], 1)
+            J = np.linalg.lstsq(M, UV[faces].reshape(-1, 2), rcond=None)[0]
+            q = (ab @ J[:2]) * [W, H] * scale
+            lo = q.min(0) - 3
+            qq = q - lo
+            fw, fh = int(np.ceil(qq[:, 0].max() + 3)), int(np.ceil(qq[:, 1].max() + 3))
+            foot = np.zeros((fh, fw), bool)
+            for t in tris:
+                foot[uv_texels(qq[t] / [fw, fh], fw, fh, 2.0)] = True
+            uvI = UV[faces].reshape(-1, 2) * [W, H]
+            x0, y0 = np.floor(uvI.min(0)).astype(int)
+            x1, y1 = np.ceil(uvI.max(0)).astype(int)
+            x0, y0, x1, y1 = max(x0, 0), max(y0, 0), min(x1, W - 1), min(y1, H - 1)
+            if x1 - x0 + 1 < fw or y1 - y0 + 1 < fh:
+                continue
+            isl = np.zeros((H, W), bool)
+            for f in faces:
+                isl[uv_texels(UV[f], W, H)] = True
+            good = (isl & ok)[y0:y1 + 1, x0:x1 + 1]
+            gh, gw = good.shape
+            shape = (gh + fh, gw + fw)
+            ff = np.conj(np.fft.rfft2(foot, shape))
+
+            def corr(a):
+                return np.fft.irfft2(np.fft.rfft2(a, shape) * ff, shape)[: gh - fh + 1, : gw - fw + 1]
+
+            valid = corr(~good) < 0.5
+            if not valid.any():
+                continue
+            # cor média do pedaço em cada lugar
+            crop = tex[y0:y1 + 1, x0:x1 + 1, :3] * good[..., None]
+            mean = np.stack([corr(crop[..., ch]) for ch in range(3)], -1) / foot.sum()
+            err = np.where(valid, np.linalg.norm(mean - target, axis=-1), np.inf)
+            vy, vx = np.unravel_index(int(np.argmin(err)), err.shape)
+            # (a escala menor deixa os fios mais grossos: só vale se a cor ficar bem mais perto)
+            score = err[vy, vx] + 0.1 * (1 - scale)
+            if best is None or score < best[0]:
+                best = (score, err[vy, vx], (qq + [x0 + vx, y0 + vy]) / [W, H], len(faces), dist, scale)
+    if best is None:
+        return None, "nenhum pedaço de cabelo coube"
+    _, e, uv, nf, dist, scale = best
+    return uv, f"pedaço de {nf} faces a {dist * 100:.0f} cm, escala {scale}, cor a {e:.3f} da de volta"
 
 
 # ---------------------------------------------------------------- pose: braços para baixo
@@ -949,6 +1618,26 @@ def bake(quality, src):
     adj = face_adjacency(m.F)
     hair = hair_faces(m, col, adj)
     print(f"cabelo: {hair.sum()} de {len(m.F)} triângulos")
+
+    # sem o enfeite do lado direito da cabeça (a rosa, o laço e as fitas): só o do lado esquerdo fica. O buraco que
+    # ele deixa no cabelo é tapado com cabelo
+    orn = right_ornament(m.V, m.F, col, adj, hair)
+    if orn.any():
+        tex, redone = repaint_stains(m, tex, orn, hair)
+        print(f"textura: {redone.sum()} pontos repintados (o enfeite pintado no cabelo em volta e o próprio enfeite)")
+        PV, PF, PUV = fill_holes(m.V, m.F, m.UV, orn, hair, tex, redone)
+        keep = ~orn
+        m.V = np.concatenate([m.V, PV])
+        F = np.concatenate([m.F[keep], PF])
+        used = np.unique(F)
+        remap = -np.ones(len(m.V), int)
+        remap[used] = np.arange(len(used))
+        m.V, m.F = m.V[used], remap[F]
+        m.UV = np.concatenate([m.UV[keep], PUV])
+        hair = np.concatenate([hair[keep], np.ones(len(PF), bool)])
+        col = face_colors(m, tex)
+        adj = face_adjacency(m.F)
+        print(f"enfeite do lado direito: {orn.sum()} triângulos saem, {len(PF)} de cabelo tapam o buraco")
 
     # braços para baixo (o cabelo não se mexe), depois o eixo do tronco (meio da cintura) em y = 0
     hair_v = np.zeros(len(m.V), bool)
