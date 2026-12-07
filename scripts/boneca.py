@@ -496,6 +496,8 @@ def nape(V, F, UV, tex, faces, col, arm_w, cut_top):
     skin = ((h < 25) | (h > 330)) & (s > 0.08) & (v > 0.6)
     # (os enfeites do cabelo e as fitas penduradas do lado da cabeça não contam)
     use = faces & ~((np.abs(c[:, 0]) > 0.075) & (c[:, 2] > 1.3) & ~skin)
+    # nem os braços: o raio vindo de lado batia neles antes do tronco, e a média esticava as costas para fora (corcunda)
+    use &= arm_w[F].max(1) < 0.02
     fidx = np.where(use)[0]
     tree = BVHTree.FromPolygons([tuple(p) for p in V], [tuple(f) for f in F[use]])
     th_, tw_ = tex.shape[:2]

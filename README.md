@@ -81,7 +81,7 @@ voltar para um banco externo (PostgreSQL).
   sessões abertas) e ver as colocações das últimas partidas, ranqueadas (com a variação de rating) e mesas comuns.
 - **Personagem** (só no PC): “Personalizar personagem” abre o editor 3D (three.js, carregado só quando abre). As escolhas
   ficam em 15 bytes no banco (`User.avatar`, formato em `src/lib/avatar.ts`): sexo, altura (60–310 cm), cor e tamanho
-  do cabelo, olhos (pálpebra dupla/monólidos), cor da íris (RGB), orelhas (normais/élficas), braços (masculino) e busto,
+  do cabelo (loiro, castanho, preto ou ruivo), olhos (pálpebra dupla/monólidos), cor da íris (RGB), orelhas (normais/élficas), braços (masculino) e busto,
   quadril, cintura e coxas (feminino).
 - **Personagem feminina**: a boneca vitoriana comprada no Meshy (`public/personagem/boneca.glb`, ~1,3 MB), preparada
   por `scripts/boneca.py` a partir do `.blend` original (malha única com corpo, roupa e cabelo, em pose T, e uma
