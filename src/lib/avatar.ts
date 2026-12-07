@@ -4,7 +4,7 @@
  *   0  versão (1)
  *   1  sexo           0 = masculino (padrão), 1 = feminino
  *   2  altura         0..250 -> 60..310 cm (padrão 110 = 170 cm)
- *   3  cor do cabelo  0 loiro (padrão), 1 castanho, 2 preto
+ *   3  cor do cabelo  0 loiro (padrão), 1 castanho, 2 preto, 3 ruivo
  *   4  tamanho        0 curto (padrão), 1 médio, 2 longo, 3 grande
  *   5  olhos          0 pálpebra dupla (padrão), 1 monólidos
  *   6-8 íris          r, g, b
@@ -50,7 +50,8 @@ export const AVATAR_DEFAULT: Avatar = {
   thigh: 128,
 };
 
-export const HAIR_COLORS = ["Loiro", "Castanho", "Preto"] as const;
+export const HAIR_COLORS = ["Loiro", "Castanho", "Preto", "Ruivo"] as const;
+const HAIR_COLOR_MAX = HAIR_COLORS.length - 1;
 export const HAIR_LENGTHS = ["Curto", "Médio", "Longo", "Grande"] as const;
 
 export const heightCm = (a: Avatar) => HEIGHT_MIN + a.height;
@@ -65,7 +66,7 @@ export function encodeAvatar(a: Avatar): Uint8Array<ArrayBuffer> {
     AVATAR_VERSION,
     a.female ? 1 : 0,
     byte(a.height, 250),
-    byte(a.hairColor, 2),
+    byte(a.hairColor, HAIR_COLOR_MAX),
     byte(a.hairLength, 3),
     a.monolid ? 1 : 0,
     byte(a.iris[0]),
@@ -86,7 +87,7 @@ export function decodeAvatar(b: ArrayLike<number> | null | undefined): Avatar {
   return {
     female: b[1] === 1,
     height: Math.min(250, b[2]),
-    hairColor: Math.min(2, b[3]),
+    hairColor: Math.min(HAIR_COLOR_MAX, b[3]),
     hairLength: Math.min(3, b[4]),
     monolid: b[5] === 1,
     iris: [b[6], b[7], b[8]],
@@ -108,7 +109,7 @@ export function parseAvatar(v: unknown): Avatar | null {
   return {
     female: o.female,
     height: byte(o.height, 250, AVATAR_DEFAULT.height),
-    hairColor: byte(o.hairColor, 2),
+    hairColor: byte(o.hairColor, HAIR_COLOR_MAX),
     hairLength: byte(o.hairLength, 3),
     monolid: o.monolid,
     iris,

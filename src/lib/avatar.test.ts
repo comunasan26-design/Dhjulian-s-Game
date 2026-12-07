@@ -39,7 +39,7 @@ describe("personagem", () => {
   });
 
   it("valida e limita o que vem do navegador", () => {
-    expect(parseAvatar({ ...sample, height: 999, hairColor: 7, iris: [300, -5, 1.6] })).toMatchObject({ height: 250, hairColor: 2, iris: [255, 0, 2] });
+    expect(parseAvatar({ ...sample, height: 999, hairColor: 7, iris: [300, -5, 1.6] })).toMatchObject({ height: 250, hairColor: 3, iris: [255, 0, 2] });
     expect(parseAvatar({ ...sample, female: "sim" })).toBeNull();
     expect(parseAvatar({ ...sample, iris: [1, 2] })).toBeNull();
     expect(parseAvatar(null)).toBeNull();
