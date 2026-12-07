@@ -133,7 +133,8 @@ function hairTexture(): THREE.CanvasTexture {
       const r = (rnd() + rnd() + rnd()) / 3;
       const x0 = c * CW + 10 + r * (CW - 20);
       const edge = Math.abs(r - 0.5) * 2;
-      const len = H * (0.62 + rnd() * 0.38) * (1 - edge * 0.25);
+      // (a mecha usa 85% da altura para o corpo e o resto para a ponta: os fios acabam todos ali, uns antes, outros depois)
+      const len = H * (0.86 + rnd() * 0.14) * (1 - edge * 0.06);
       // (nada encosta na borda da coluna: fios amontoados ali viram uma linha reta na beira da fita)
       const wave = (rnd() - 0.5) * 7, ph = rnd() * 6.28, drift = (rnd() - 0.5) * 9;
       const bright = 0.55 + rnd() * 0.5;
@@ -146,7 +147,7 @@ function hairTexture(): THREE.CanvasTexture {
         const x = x0 + Math.sin(ph + t * 5) * wave + drift * t;
         const y = t * len;
         // raiz um pouco mais escura e surgindo aos poucos (sem borda reta no começo da fita); ponta some
-        const fade = t > 0.8 ? 1 - (t - 0.8) / 0.2 : Math.min(1, (t * len) / (H * 0.05));
+        const fade = t > 0.88 ? 1 - (t - 0.88) / 0.12 : Math.min(1, (t * len) / (H * 0.05));
         const v = Math.round(255 * Math.min(1, bright * (0.8 + 0.2 * Math.min(1, t * 6))));
         g.strokeStyle = `rgba(${v},${v},${v},${(a * fade).toFixed(3)})`;
         g.beginPath();
