@@ -6,10 +6,20 @@ import * as THREE from "three";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { heightCm, type Avatar } from "@/lib/avatar";
 import { AvatarModel } from "./build";
+import { DollModel, loadBoneca } from "./boneca";
 import { loadCorpo } from "./corpo";
 import { HairSet, loadHair } from "./hair";
 
 export type Focus = "corpo" | "rosto";
+
+/** o que o palco precisa de um personagem (masculino: MakeHuman, build.ts; feminino: a boneca, boneca.ts) */
+interface Figure {
+  readonly group: THREE.Group;
+  bodyHeight: number;
+  eyeLevel: number;
+  update(a: Avatar): void;
+  dispose(): void;
+}
 
 interface Shot {
   target: THREE.Vector3;
@@ -61,7 +71,10 @@ export class AvatarStage {
   readonly renderer: THREE.WebGLRenderer;
   private scene = new THREE.Scene();
   private camera = new THREE.PerspectiveCamera(28, 1, 0.02, 60);
-  private model: AvatarModel | null = null;
+  /** o personagem à mostra e os dois já carregados (masculino, feminino) */
+  private model: Figure | null = null;
+  private figures: { m?: Promise<Figure>; f?: Promise<Figure> } = {};
+  private loaded: Figure[] = [];
   private pivot = new THREE.Group();
   private barrel = makeBarrel();
   private key: THREE.DirectionalLight;
@@ -80,7 +93,9 @@ export class AvatarStage {
   private disposed = false;
   /** enquadramento justo (retrato) ou com folga para os controles (editor) */
   private tight: boolean;
+  /** resolve quando o primeiro personagem pedido aparece (ou falha ao carregar) */
   ready: Promise<void>;
+  private settle!: { ok: () => void; fail: (e: unknown) => void };
 
   constructor(
     private host: HTMLElement,
@@ -139,17 +154,58 @@ export class AvatarStage {
     this.resize();
     if (interactive) this.bindInput(zoom);
 
-    this.ready = Promise.all([loadCorpo(), loadHair().catch((e) => (console.error("cabelo não carregou:", e), null))]).then(([corpo, hair]) => {
-      if (this.disposed) return;
-      this.model = new AvatarModel(corpo, new HairSet(hair));
-      this.pivot.add(this.model.group);
-      if (this.avatar) this.set(this.avatar);
-    });
+    this.ready = new Promise((ok, fail) => (this.settle = { ok, fail }));
+    this.ready.catch(() => {});
+  }
+
+  /**
+   * carrega (uma vez) o personagem de um sexo. Se a boneca não carregar, a personagem feminina volta a ser a do
+   * MakeHuman (o mesmo modelo do masculino, que também sabe ser feminino).
+   */
+  private figure(female: boolean): Promise<Figure> {
+    const k = female ? "f" : "m";
+    const make = female
+      ? () =>
+          loadBoneca()
+            .then((scene): Figure => new DollModel(scene))
+            .catch((e) => (console.error("boneca não carregou:", e), this.figure(false)))
+      : () =>
+          Promise.all([loadCorpo(), loadHair().catch((e) => (console.error("cabelo não carregou:", e), null))]).then(
+            ([corpo, hair]) => new AvatarModel(corpo, new HairSet(hair)),
+          );
+    const p = (this.figures[k] ??= make().then((fig) => {
+      if (this.loaded.includes(fig)) return fig;
+      if (this.disposed) fig.dispose();
+      else this.loaded.push(fig);
+      return fig;
+    }));
+    p.catch(() => delete this.figures[k]);
+    return p;
   }
 
   /** Aplica as escolhas (chamado a cada mudança de controle). */
   set(a: Avatar) {
     this.avatar = a;
+    this.figure(a.female).then(
+      (fig) => {
+        // (pode ter mudado de novo enquanto carregava)
+        if (this.disposed || this.avatar?.female !== a.female) return;
+        if (this.model !== fig) {
+          if (this.model) this.pivot.remove(this.model.group);
+          this.model = fig;
+          this.pivot.add(fig.group);
+        }
+        this.show(this.avatar);
+        this.settle.ok();
+      },
+      (e) => {
+        console.error("personagem não carregou:", e);
+        this.settle.fail(e);
+      },
+    );
+  }
+
+  private show(a: Avatar) {
     if (!this.model) return;
     this.model.update(a);
     const s = heightCm(a) / 100 / this.model.bodyHeight;
@@ -281,7 +337,7 @@ export class AvatarStage {
     this.disposed = true;
     cancelAnimationFrame(this.raf);
     this.ro.disconnect();
-    this.model?.dispose();
+    for (const fig of this.loaded) fig.dispose();
     this.scene.traverse((o) => {
       if (o instanceof THREE.Mesh) {
         o.geometry.dispose();

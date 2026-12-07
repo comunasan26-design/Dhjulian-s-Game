@@ -49,3 +49,7 @@ next-env.d.ts
 /prisma/*.db-journal
 /prisma/*.db-wal
 /prisma/*.db-shm
+
+# modelo 3D comprado (fonte da boneca, veja scripts/boneca.py): não vai para o repositório público
+/Modelo/*.blend
+/Modelo/*.blend1
