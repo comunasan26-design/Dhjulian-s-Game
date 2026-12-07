@@ -2,19 +2,22 @@
 Prepara a personagem feminina (a "boneca": modelo comprado, feito no Meshy) para o editor de personagem.
 
     python3.11 -m pip install bpy==4.4.0          (uma vez; o bpy é o Blender como módulo do Python)
-    python3.11 -I scripts/boneca.py [Modelo/arquivo.blend]
+    python3.11 -I scripts/boneca.py [qualidade=arquivo ...]
 ou, com o Blender instalado:
-    blender -b -P scripts/boneca.py -- [Modelo/arquivo.blend]
+    blender -b -P scripts/boneca.py -- [qualidade=arquivo ...]
 
-Sem caminho, usa o primeiro .blend da pasta Modelo/. Grava public/personagem/boneca.glb e
-src/components/avatar/boneca-arquivo.ts (endereço com o hash do conteúdo).
+Três qualidades do mesmo modelo (baixa, media, alta). Sem argumentos, usa Modelo/baixa.*, Modelo/media.* e
+Modelo/alta.* (.blend ou .glb) que existirem; com argumentos (ex.: media=Modelo/outro.glb), só essas. Grava
+public/personagem/boneca-<qualidade>.glb e src/components/avatar/boneca-arquivo.ts (endereços com o hash do
+conteúdo e o tamanho de cada arquivo; precisa das três prontas).
 
 O modelo vem como uma malha só (corpo, roupa e cabelo fundidos, em pose T) com uma textura. Aqui ele vira:
   - "corpo": pele e roupa, com os braços baixados (pose A) e as deformações do editor como shape keys
     (busto, cintura, quadril e coxas, para menos e para mais);
   - "cabelo": as faces do cabelo separadas pela cor da textura, com as mesmas deformações (as mechas da frente
     acompanham o busto) — o tamanho do cabelo é cortado no navegador, pela altura de cada pixel;
-  - "nuca": pescoço, ombros e alto das costas refeitos (o modelo não tem pele embaixo do cabelo) para o cabelo curto;
+  - "nuca": pescoço, ombros e alto das costas refeitos (o modelo não tem pele embaixo do cabelo) para os cabelos
+    curto e médio, por cima dos furos e, em degradê (alfa por vértice), da pele em volta;
   - "orelhas": orelhas de elfo, que atravessam o cabelo;
   - as duas peças novas são pintadas por vértice com a pele em volta (a UV delas aponta para um ponto de pele lisa).
 Medidas e pontos que o navegador usa (olhos e pálpebras, para a íris e os monólidos; cor e alturas dos cortes do
@@ -51,15 +54,32 @@ def bump(c, r, x):
     return 0.5 + 0.5 * np.cos(np.pi * t)
 
 
-def args():
+QUALITIES = ("baixa", "media", "alta")
+# texturas de cada qualidade: (relevo, rugosidade/metal, qualidade do WebP); a cor fica em 2048 em todas
+TEXTURES = {"baixa": (1024, 512, 88), "media": (2048, 1024, 90), "alta": (2048, 2048, 92)}
+
+
+def sources():
+    """
+    Os modelos de cada qualidade: argumentos qualidade=arquivo (baixa, media, alta) ou, sem argumentos, os arquivos
+    Modelo/baixa.*, Modelo/media.* e Modelo/alta.* (.blend ou .glb) que existirem.
+    """
     a = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else sys.argv[1:]
     a = [x for x in a if not x.endswith(".py")]
-    if a:
-        return os.path.abspath(a[0])
-    found = sorted(glob.glob(os.path.join(ROOT, "Modelo", "*.blend")))
-    if not found:
-        sys.exit("Coloque o .blend da personagem na pasta Modelo/ (ou passe o caminho).")
-    return found[0]
+    out = {}
+    for x in a:
+        q, _, f = x.partition("=")
+        if q not in QUALITIES or not f:
+            sys.exit(f"argumento inválido: {x} (use qualidade=arquivo, qualidade: {', '.join(QUALITIES)})")
+        out[q] = os.path.abspath(f)
+    if not a:
+        for q in QUALITIES:
+            found = [f for ext in ("blend", "glb") for f in glob.glob(os.path.join(ROOT, "Modelo", f"{q}.{ext}"))]
+            if found:
+                out[q] = found[0]
+    if not out:
+        sys.exit("Coloque os modelos em Modelo/ (baixa.blend ou baixa.glb, media.glb, alta.glb) ou passe qualidade=arquivo.")
+    return out
 
 
 def pixels(img):
@@ -93,12 +113,19 @@ class Model:
     """A malha original: vértices (n, 3), triângulos (m, 3), UV por canto (m, 3, 2) e as imagens do material."""
 
     def __init__(self, path):
-        bpy.ops.wm.open_mainfile(filepath=path, load_ui=False, use_scripts=False)
+        if path.lower().endswith((".glb", ".gltf")):
+            bpy.ops.wm.read_factory_settings(use_empty=True)
+            bpy.ops.import_scene.gltf(filepath=path)
+        else:
+            bpy.ops.wm.open_mainfile(filepath=path, load_ui=False, use_scripts=False)
         obj = max((o for o in bpy.data.objects if o.type == "MESH"), key=lambda o: len(o.data.polygons))
         me = obj.data
         me.transform(obj.matrix_world)
+        obj.matrix_world.identity()
         bm = bmesh.new()
         bm.from_mesh(me)
+        # (o glTF repete os vértices nas costuras da textura: aqui eles voltam a ser um só, como no .blend)
+        bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-6)
         bmesh.ops.triangulate(bm, faces=[f for f in bm.faces if len(f.verts) > 3])
         bm.to_mesh(me)
         bm.free()
@@ -201,6 +228,36 @@ def hair_faces(m: Model, col, adj):
     return keep
 
 
+def hair_tips(V, F, col, adj, hair, holes):
+    """
+    Mechas soltas: pedacinhos cor de cabelo deitados na pele (pontas encostadas nos ombros, no peito, nas costas) que
+    não se ligam ao resto do cabelo. Ficavam no corpo e apareciam como riscos no cabelo curto. São os pequenos (até
+    10 cm²) que estão em cima de onde falta pele (onde o cabelo encostava), acima do espartilho (a renda e o debrum do
+    alto dele, cor de creme, também ficam perto dos furos nas costas) e mais saturados que a renda.
+    """
+    from mathutils import Vector
+    from mathutils.kdtree import KDTree
+
+    h, s, v = rgb_to_hsv(col)
+    blond = (h > 22) & (h < 58) & (s > 0.26) & (v > 0.3) & ~hair & (V[F][..., 2].min(1) > 1.22)
+    lab, k = components(blond, adj)
+    if not k or not len(holes):
+        return np.zeros(len(F), bool)
+    t = V[F]
+    area = 0.5 * np.linalg.norm(np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0]), axis=1)
+    kd = KDTree(len(holes))
+    for i, p in enumerate(holes):
+        kd.insert(Vector(p), i)
+    kd.balance()
+    idx = np.where(blond)[0]
+    near = np.array([kd.find(Vector(p))[2] for p in t[idx].mean(1)])
+    comp_area = np.bincount(lab[idx], weights=area[idx], minlength=k)
+    comp_near = np.full(k, np.inf)
+    np.minimum.at(comp_near, lab[idx], near)
+    tip = (comp_area < 0.001) & (comp_near < 0.015)
+    return blond & tip[np.maximum(lab, 0)]
+
+
 # ---------------------------------------------------------------- pose: braços para baixo
 
 
@@ -255,27 +312,39 @@ class Body:
 
     def __init__(self, V, F, hair, arm_w, col):
         self.V = V
-        body_v = np.zeros(len(V), bool)
-        body_v[F[~hair].ravel()] = True
-        torso = body_v & (arm_w < 0.01) & (np.abs(V[:, 0]) < 0.2)
+        # tronco: as faces de pele e roupa longe dos braços. As medidas saem de fatias da malha (os pontos onde as
+        # arestas cruzam cada altura), e não dos vértices: assim dão o mesmo nas três qualidades, com poucos ou muitos
+        # vértices
+        c = V[F].mean(1)
+        torso = (~hair) & (arm_w[F].max(1) < 0.01) & (np.abs(c[:, 0]) < 0.2)
+        tri = V[F[torso]]
+
+        def cut(z):
+            pts = []
+            for a, b in ((0, 1), (1, 2), (2, 0)):
+                za, zb = tri[:, a, 2], tri[:, b, 2]
+                x = (za - z) * (zb - z) < 0
+                t = (z - za[x]) / (zb[x] - za[x])
+                pts.append(tri[x, a] + t[:, None] * (tri[x, b] - tri[x, a]))
+            return np.concatenate(pts)
+
         # cintura: a fatia mais estreita do espartilho entre o busto e o quadril
-        best = None
-        for z in np.arange(0.95, 1.20, 0.01):
-            sl = torso & (np.abs(V[:, 2] - z) < 0.012)
-            if sl.sum() < 6:
-                continue
-            wid = V[sl, 0].max() - V[sl, 0].min()
-            if best is None or wid < best[0]:
-                best = (wid, z)
-        self.waist = best[1]
-        sl = torso & (np.abs(V[:, 2] - self.waist) < 0.015)
-        self.axis_y = (V[sl, 1].max() + V[sl, 1].min()) / 2
-        # busto: o ponto mais à frente de cada lado, entre a cintura e os ombros
+        zs = np.arange(0.95, 1.20, 0.005)
+        widths = [np.ptp(cut(z)[:, 0]) for z in zs]
+        self.waist = float(zs[int(np.argmin(widths))])
+        sl = cut(self.waist)
+        self.axis_y = (sl[:, 1].max() + sl[:, 1].min()) / 2
+        # busto: o ponto mais à frente de cada lado, entre a cintura e os ombros (a 5 cm ou mais do meio: no meio
+        # fica o laço do espartilho, que é mais saliente que o peito)
         self.bust = {}
         for side in (1, -1):
-            sel = torso & (V[:, 0] * side > 0.015) & (V[:, 2] > self.waist + 0.05) & (V[:, 2] < self.waist + 0.22)
-            i = np.where(sel)[0][np.argmin(V[sel, 1])]
-            self.bust[side] = V[i].copy()
+            best = None
+            for z in np.arange(self.waist + 0.05, self.waist + 0.22, 0.005):
+                p = cut(z)
+                p = p[(p[:, 0] * side > 0.05) & (p[:, 0] * side < 0.13)]
+                if len(p) and (best is None or p[:, 1].min() < best[1]):
+                    best = p[np.argmin(p[:, 1])].copy()
+            self.bust[side] = best
         # pernas: pele e meias por dentro da saia, abaixo do quadril
         h, s, v = rgb_to_hsv(col)
         skin = ((h < 25) | (h > 330)) & (s > 0.08) & (v > 0.6)
@@ -439,7 +508,8 @@ def build_object(name, V, F, UV, material, keys=None, colors=None):
     me.materials.append(material)
     if colors is not None:
         ca = me.color_attributes.new("Cor", "FLOAT_COLOR", "POINT")
-        rgba = np.concatenate([colors[used], np.ones((len(used), 1))], 1)
+        c = colors[used]
+        rgba = c if c.shape[1] == 4 else np.concatenate([c, np.ones((len(used), 1))], 1)
         ca.data.foreach_set("color", rgba.astype(np.float32).ravel())
         me.color_attributes.active_color = ca
     for p in me.polygons:
@@ -482,11 +552,11 @@ def laplace(R, known, iters=3000):
 def nape(V, F, UV, tex, faces, col, arm_w, cut_top):
     """
     Pescoço, ombros e alto das costas embaixo do cabelo (o modelo não tem pele ali: o cabelo é a superfície).
-    Em volta do eixo do pescoço, para cada ângulo e altura, um raio de fora para dentro acha a pele que existe
-    (só a que está virada para fora; pelos furos o raio bate no avesso). Onde não há pele, o raio vem da média dos
-    vizinhos (equação de Laplace na grade), e a malha nova só cobre esses lugares (com folga, por baixo da beira da pele
-    que existe e um pouco para dentro, sem brigar com ela). A cor de cada vértice vem do mesmo jeito: a da pele pintada
-    em volta, esticada para dentro do buraco.
+    Em volta do eixo do pescoço, para cada ângulo e altura, um raio de dentro para fora acha a pele que existe (a
+    primeira superfície que ele atravessa saindo do corpo; se o que ele acha está virado para dentro, é outra coisa
+    vista por um furo, como o braço). Onde não há pele, o raio vem da média dos vizinhos (equação de Laplace na grade).
+    A malha nova cobre esses lugares e, cada vez mais transparente, a pele em volta deles (sem emenda). A cor de cada
+    vértice vem do mesmo jeito: a da pele pintada em volta, esticada para dentro do buraco; o alfa diz quanto cobre.
     """
     from mathutils import Vector
     from mathutils.bvhtree import BVHTree
@@ -495,9 +565,9 @@ def nape(V, F, UV, tex, faces, col, arm_w, cut_top):
     h, s, v = rgb_to_hsv(col)
     skin = ((h < 25) | (h > 330)) & (s > 0.08) & (v > 0.6)
     # (os enfeites do cabelo e as fitas penduradas do lado da cabeça não contam)
+    # (os braços contam: saindo de dentro, o raio acha o ombro e o lado do tronco antes deles; o braço só aparece
+    # pelos furos, e virado para dentro)
     use = faces & ~((np.abs(c[:, 0]) > 0.075) & (c[:, 2] > 1.3) & ~skin)
-    # nem os braços: o raio vindo de lado batia neles antes do tronco, e a média esticava as costas para fora (corcunda)
-    use &= arm_w[F].max(1) < 0.02
     fidx = np.where(use)[0]
     tree = BVHTree.FromPolygons([tuple(p) for p in V], [tuple(f) for f in F[use]])
     th_, tw_ = tex.shape[:2]
@@ -513,13 +583,16 @@ def nape(V, F, UV, tex, faces, col, arm_w, cut_top):
     C = np.zeros((len(zs), T, 3))
     known = np.zeros((len(zs), T), bool)
     known_c = np.zeros((len(zs), T), bool)
+    # pele com a sombra do cabelo pintada na textura (manchas cor de palha onde o cabelo encostava): nem entra na cor
+    # da cobertura nem a impede de cobrir (o colar e a cruz, linhas mais escuras, e a renda do espartilho, mais clara
+    # e menos saturada, ficam de fora)
+    tan = np.zeros((len(zs), T), bool)
     for i, z in enumerate(zs):
         ay = float(axis_y(z))
         for j, t in enumerate(th):
-            d = Vector((-math.sin(t), math.cos(t), 0.0))
-            o = Vector((0.0, ay, z)) - d * 0.6
-            loc, nor, fi, dist = tree.ray_cast(o, d, 0.6)
-            if loc is None or nor.dot(d) > -0.05:
+            d = Vector((math.sin(t), -math.cos(t), 0.0))
+            loc, nor, fi, dist = tree.ray_cast(Vector((0.0, ay, z)), d, 0.6)
+            if loc is None or nor.dot(d) < 0.05:
                 continue
             R[i, j] = math.hypot(loc.x, loc.y - ay)
             known[i, j] = True
@@ -531,9 +604,15 @@ def nape(V, F, UV, tex, faces, col, arm_w, cut_top):
             uv = UV[f][0] * (1 - wb - wc) + UV[f][1] * wb + UV[f][2] * wc
             px = tex[int(np.clip(uv[1] * th_, 0, th_ - 1)), int(np.clip(uv[0] * tw_, 0, tw_ - 1)), :3]
             hh, ss, vv = rgb_to_hsv(px[None])
-            if ((hh < 25) | (hh > 330))[0] and ss[0] > 0.05 and vv[0] > 0.6:
+            # (a pele é rosada, matiz até uns 20; a mancha de sombra é cor de palha, 21 a 35)
+            if ((hh < 21) | (hh > 330))[0] and ss[0] > 0.05 and vv[0] > 0.6:
                 C[i, j] = srgb_to_linear(px)
                 known_c[i, j] = True
+            elif 21 <= hh[0] < 35 and 0.24 < ss[0] < 0.45 and vv[0] > 0.62:
+                tan[i, j] = True
+            # (no alto dos ombros, longe do colar, a mancha é mais escura)
+            elif abs(math.sin(t)) > 0.7 and R[i, j] > 0.12 and 21 <= hh[0] < 40 and 0.24 < ss[0] < 0.6 and vv[0] > 0.4:
+                tan[i, j] = True
     # o corpo é simétrico e os enfeites não: um ponto bem mais longe que o do outro lado (a fita pendurada do lado da
     # cabeça) não é pele, e virava um espinho saindo da nuca
     mirror = (-np.arange(T)) % T
@@ -541,6 +620,7 @@ def nape(V, F, UV, tex, faces, col, arm_w, cut_top):
     odd = known & (R > Rm + 0.03)
     known &= ~odd
     known_c &= ~odd
+    tan &= ~odd
     if not (~known).any():
         return None
     # no alto (o pescoço, já dentro do cabelo) o que falta é do tamanho do pescoço que existe na mesma altura: sem isso
@@ -574,26 +654,120 @@ def nape(V, F, UV, tex, faces, col, arm_w, cut_top):
         R = np.where(fixed, R, (np.roll(R, 1, 1) + np.roll(R, -1, 1) + up + dn) / 4)
         flatten()
     C = laplace(C, known_c)
-    sel = ~known
-    for _ in range(2):
-        sel = sel | np.roll(sel, 1, 1) | np.roll(sel, -1, 1) | np.concatenate([sel[1:], sel[-1:]]) | np.concatenate([sel[:1], sel[:-1]])
-    r = R - 0.004
+    AY = np.array([float(axis_y(z)) for z in zs])[:, None]
+    P = np.stack([np.sin(th)[None] * R, AY - np.cos(th)[None] * R, np.broadcast_to(zs[:, None], R.shape)], -1)
+    # normais da grade (para fora; uma orientação só para a grade toda: no alto dos ombros a normal é quase vertical e
+    # o sinal ponto a ponto erraria)
+    around = np.roll(P, -1, 1) - np.roll(P, 1, 1)
+    vert = np.concatenate([P[1:2] - P[0:1], P[2:] - P[:-2], P[-1:] - P[-2:-1]])
+    n = np.cross(around, vert)
+    out_dir = np.stack([np.sin(th)[None] * np.ones_like(R), -np.cos(th)[None] * np.ones_like(R), np.zeros_like(R)], -1)
+    n *= np.sign((n * out_dir).sum())
+    n /= np.linalg.norm(n, axis=-1, keepdims=True) + 1e-12
+    # quanto a malha cobre (alfa de cada vértice): tudo nos furos; em volta, por cima da pele que existe, cada vez
+    # menos até sumir a 4 cm. Assim a beira serrilhada do furo (os triângulos de onde o cabelo encostava) e as sombras
+    # de cabelo pintadas ali na textura somem num degradê, em vez de uma emenda em zigue-zague. Nunca por cima do que
+    # não é pele (roupa, o colar), a não ser na beira do furo.
+    hole = ~known
+    flat = P.reshape(-1, 3)
+    hp = flat[hole.ravel()]
+    dist = np.zeros(R.size)
+    idx = np.where(known.ravel())[0]
+    for part in np.array_split(idx, max(1, len(idx) // 400)):
+        dist[part] = np.sqrt(((flat[part, None, :] - hp[None]) ** 2).sum(-1)).min(1)
+    dist = dist.reshape(R.shape)
+    alpha = np.where(hole, 1.0, 1 - smooth(0.008, 0.04, dist))
+    # as manchas de sombra do cabelo mais longe dos furos (no alto do ombro, onde o cabelo comprido caía) também somem:
+    # cobertas, com meia casa de degradê em volta
+    near_tan = tan | np.roll(tan, 1, 1) | np.roll(tan, -1, 1) | np.concatenate([tan[1:], tan[-1:]]) | np.concatenate([tan[:1], tan[:-1]])
+    alpha = np.maximum(alpha, np.where(tan, 1.0, np.where(near_tan & known, 0.5, 0.0)))
+    # a grade é horizontal: no alto dos ombros (quase deitado) a reta entre duas fileiras passa por cima da pele, e a
+    # cobertura ficava solta no ar (uma lâmina clara na silhueta). Onde a pele já existe e a folga passa de 1,5 mm, a
+    # cobertura some
+    gap = np.zeros(R.shape)
+    for i in range(len(zs)):
+        for j in range(T):
+            if not known[i, j]:
+                continue
+            for i2, j2, zm, tm in ((i + 1, j, zs[i] + dz / 2, th[j]), (i, (j + 1) % T, zs[i], th[j] + math.pi / T)):
+                if i2 >= len(zs) or not known[i2, j2]:
+                    continue
+                ay = float(axis_y(zm))
+                d = Vector((math.sin(tm), -math.cos(tm), 0.0))
+                loc, nor, _, _ = tree.ray_cast(Vector((0.0, ay, zm)), d, 0.6)
+                if loc is None or nor.dot(d) < 0.05:
+                    continue
+                nn = n[i, j] + n[i2, j2]
+                g = ((R[i, j] + R[i2, j2]) / 2 - math.hypot(loc.x, loc.y - ay)) * float(np.dot(d, nn) / (np.linalg.norm(nn) + 1e-12))
+                gap[i, j] = max(gap[i, j], g)
+                gap[i2, j2] = max(gap[i2, j2], g)
+    # (longe dos furos: colada neles ela tem que ser opaca, senão o avesso do modelo aparece pelo furo)
+    alpha = np.where(known, alpha * (1 - smooth(0.0015, 0.004, gap) * smooth(0.012, 0.02, dist)), alpha)
+    # o que não é pele fica descoberto, e uma casa em volta também, com mais meia de degradê (o colar é fino: a grade
+    # passa ao lado dele, e a cobertura por cima o deixava borrado). Colado no furo, o que não tem cor de pele é a
+    # beira dele (os triângulos onde o cabelo encostava): esse é coberto
+    def grow(m):
+        return m | np.roll(m, 1, 1) | np.roll(m, -1, 1) | np.concatenate([m[1:], m[-1:]]) | np.concatenate([m[:1], m[:-1]])
+
+    keep = known & ~known_c & ~tan & (dist > 0.012)
+    k1 = grow(keep)
+    hold = np.where(k1, 1.0, np.where(grow(k1), 0.5, 0.0))
+    alpha = np.where(known & (dist > 0.012), alpha * (1 - hold), alpha)
+    # um tico para fora da pele (a beira do furo fica por baixo; o material ainda puxa a profundidade para a frente)
+    P = P + n * 0.0015
     verts, colors, ids = [], [], -np.ones((len(zs), T), int)
-    for i, z in enumerate(zs):
-        ay = float(axis_y(z))
-        for j, t in enumerate(th):
+    for i in range(len(zs)):
+        for j in range(T):
             ids[i, j] = len(verts)
-            verts.append((math.sin(t) * r[i, j], ay - math.cos(t) * r[i, j], z))
-            colors.append(C[i, j])
+            verts.append(tuple(P[i, j]))
+            colors.append((*C[i, j], alpha[i, j]))
     faces_out = []
     for i in range(len(zs) - 1):
         for j in range(T):
             k = (j + 1) % T
-            if sel[i, j] and sel[i, k] and sel[i + 1, j] and sel[i + 1, k]:
+            if max(alpha[i, j], alpha[i, k], alpha[i + 1, j], alpha[i + 1, k]) > 0.002:
                 a, b, cc, d = ids[i, j], ids[i, k], ids[i + 1, k], ids[i + 1, j]
                 faces_out += [(a, cc, b), (a, d, cc)]
     print(f"nuca: {int((~known).sum())} pontos refeitos, {len(faces_out)} triângulos")
-    return np.array(verts), np.array(faces_out), np.array(colors)
+
+    def tuck(Vb, which, cloth=False):
+        """
+        A pele que existe embaixo da cobertura, onde ela já é quase opaca, vai para 1 mm por dentro da superfície
+        medida: a beira dos furos sobe junto com o cabelo e furava a cobertura em risquinhos (até 8 mm acima dela, ou
+        16 mm onde ela já é opaca). A roupa (cloth) só se ajeita se encosta nela (até 5 mm por fora): a beira de cima
+        do espartilho, nas costas, furava a cobertura em lasquinhas; a manga bufante, bem por fora da pele, fica.
+        """
+        idx = np.where(which & (Vb[:, 2] > zs[0]) & (Vb[:, 2] < zs[-1]))[0]
+        p = Vb[idx]
+        ay = axis_y(p[:, 2])
+        t = np.arctan2(p[:, 0], -(p[:, 1] - ay)) % (2 * np.pi)
+        r = np.hypot(p[:, 0], p[:, 1] - ay)
+        fi = (p[:, 2] - zs[0]) / dz
+        i0 = np.clip(np.floor(fi).astype(int), 0, len(zs) - 2)
+        a = np.clip(fi - i0, 0, 1)[:, None]
+        fj = t / (2 * np.pi) * T
+        j0 = np.floor(fj).astype(int) % T
+        j1 = (j0 + 1) % T
+        b = (fj - np.floor(fj))[:, None]
+
+        def at(A):
+            A = A.reshape(len(zs), T, -1)
+            return A[i0, j0] * (1 - a) * (1 - b) + A[i0, j1] * (1 - a) * b + A[i0 + 1, j0] * a * (1 - b) + A[i0 + 1, j1] * a * b
+
+        nn = at(n)
+        nn /= np.linalg.norm(nn, axis=1, keepdims=True) + 1e-12
+        u = np.stack([np.sin(t), -np.cos(t), np.zeros_like(t)], 1)
+        # distância até a superfície medida, na direção da normal
+        dn = (r - at(R)[:, 0]) * (u * nn).sum(1)
+        al = at(alpha)[:, 0]
+        if cloth:
+            go = (al > 0.3) & (dn > -0.001) & (dn < 0.005)
+        else:
+            go = (al > 0.5) & (dn > -0.001) & (dn < np.where(al > 0.9, 0.016, 0.008))
+        Vb[idx[go]] -= nn[go] * (dn[go] + 0.001)[:, None]
+        return int(go.sum())
+
+    return np.array(verts), np.array(faces_out), np.array(colors), tuck, P[hole] - n[hole] * 0.0015
 
 
 def elf_ears(V, F, col, faces, eyes):
@@ -762,9 +936,8 @@ def fill_small_holes(obj, max_edges=40):
 # ---------------------------------------------------------------- principal
 
 
-def main():
-    src = args()
-    print("modelo:", src)
+def bake(quality, src):
+    print(f"== {quality}: {src}")
     m = Model(src)
 
     # 1,70 m, pés no chão, centrado no eixo do tronco
@@ -798,16 +971,34 @@ def main():
     mat_hair.name = "cabelo"
     for o in list(bpy.data.objects):
         bpy.data.objects.remove(o)
-    corpo, _ = build_object("corpo", V, m.F[~hair], m.UV[~hair], mat_body, keys)
-    print("furos tapados:", fill_small_holes(corpo))
-    cabelo, _ = build_object("cabelo", V, m.F[hair], m.UV[hair], mat_hair, keys)
-
-    # pescoço/ombros/costas por baixo do cabelo, para os cortes curtos
+    # pescoço/ombros/costas por baixo do cabelo, para os cortes curtos (antes do corpo: a pele embaixo dela se ajeita)
     cuts = [1.40, 1.265, 1.13, -1]
     uv0 = skin_uv(V, m.F, m.UV, col, ~hair)
     neck = nape(V, m.F, m.UV, tex, ~hair, col, w, cuts[0] + 0.025)
     if neck is not None:
-        NV, NF, NC = neck
+        tips = hair_tips(V, m.F, col, adj, hair, neck[4])
+        if tips.any():
+            zt = V[m.F[tips]][..., 2]
+            print(f"mechas soltas: {tips.sum()} triângulos (alturas {zt.min():.2f} a {zt.max():.2f}) passam para o cabelo")
+            hair = hair | tips
+            neck = nape(V, m.F, m.UV, tex, ~hair, col, w, cuts[0] + 0.025)
+    Vb = V
+    if neck is not None:
+        Vb = V.copy()
+        body_v = np.zeros(len(V), bool)
+        body_v[m.F[~hair].ravel()] = True
+        # (a roupa cor de creme, a manga e a renda, só se encosta na cobertura)
+        hh, ss, vv = rgb_to_hsv(col)
+        cream_v = np.zeros(len(V), bool)
+        cream_v[m.F[~hair & (hh >= 25) & (hh <= 50) & (ss < 0.24) & (vv > 0.55)].ravel()] = True
+        body_v &= ~cream_v
+        print("pele ajeitada embaixo da nuca:", neck[3](Vb, body_v), "vértices;", "roupa:", neck[3](Vb, cream_v, cloth=True))
+
+    corpo, _ = build_object("corpo", Vb, m.F[~hair], m.UV[~hair], mat_body, keys)
+    print("furos tapados:", fill_small_holes(corpo))
+    cabelo, _ = build_object("cabelo", V, m.F[hair], m.UV[hair], mat_hair, keys)
+    if neck is not None:
+        NV, NF, NC = neck[:3]
         NUV = np.broadcast_to(uv0, (len(NF), 3, 2)).copy()
         build_object("nuca", NV, NF, NUV, mat_body, body.fields(NV, np.zeros(len(NV))), NC)
 
@@ -834,11 +1025,13 @@ def main():
     }
     corpo["boneca"] = json.dumps(extras)
 
-    # texturas: cor em 2048, relevo em 1024, rugosidade/metal em 512
-    m.normal.scale(1024, 1024)
-    m.orm.scale(512, 512)
+    # texturas: cor como veio (2048); relevo e rugosidade/metal conforme a qualidade
+    normal_px, orm_px, webp = TEXTURES[quality]
+    for img, px in ((m.normal, normal_px), (m.orm, orm_px)):
+        if img.size[0] > px:
+            img.scale(px, px)
     os.makedirs(OUT, exist_ok=True)
-    out = os.path.join(OUT, "boneca.glb")
+    out = os.path.join(OUT, f"boneca-{quality}.glb")
     for o in bpy.data.objects:
         o.select_set(True)
     bpy.ops.export_scene.gltf(
@@ -850,7 +1043,7 @@ def main():
         export_normals=False,
         export_materials="EXPORT",
         export_image_format="WEBP",
-        export_image_quality=88,
+        export_image_quality=webp,
         export_vertex_color="ACTIVE",
         export_all_vertex_colors=False,
         export_morph=True,
@@ -860,14 +1053,33 @@ def main():
         export_animations=False,
         export_skins=False,
     )
-    data = open(out, "rb").read()
-    ver = hashlib.sha1(data).hexdigest()[:10]
+    print(f"boneca-{quality}.glb: {os.path.getsize(out) // 1024} KB, {len(m.F)} triângulos")
+
+
+def write_urls():
+    """endereços dos arquivos de cada qualidade (com o hash do conteúdo, para nunca ficar arquivo velho em cache)
+    e o tamanho de cada um (o editor mostra quanto pesa baixar)"""
+    urls, sizes = [], []
+    for q in QUALITIES:
+        path = os.path.join(OUT, f"boneca-{q}.glb")
+        if not os.path.exists(path):
+            sys.exit(f"falta {os.path.relpath(path, ROOT)}: prepare essa qualidade também")
+        data = open(path, "rb").read()
+        urls.append(f'  "/personagem/boneca-{q}.glb?v={hashlib.sha1(data).hexdigest()[:10]}",')
+        sizes.append(f"{len(data) / 1e6:.1f}")
     with open(os.path.join(ROOT, "src", "components", "avatar", "boneca-arquivo.ts"), "w") as f:
         f.write(
-            "// gerado por scripts/boneca.py (não editar): endereço do modelo da personagem com a versão do conteúdo\n"
-            f'export const BONECA_URL = "/personagem/boneca.glb?v={ver}";\n'
+            "// gerado por scripts/boneca.py (não editar): endereços do modelo da personagem em cada qualidade\n"
+            "// (baixa, média, alta), com a versão do conteúdo, e quanto cada um pesa (MB)\n"
+            "export const BONECA_URLS = [\n" + "\n".join(urls) + "\n] as const;\n"
+            f"export const BONECA_MB = [{', '.join(sizes)}] as const;\n"
         )
-    print(f"boneca.glb: {len(data) // 1024} KB")
+
+
+def main():
+    for quality, src in sources().items():
+        bake(quality, src)
+    write_urls()
 
 
 main()

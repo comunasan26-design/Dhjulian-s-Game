@@ -80,22 +80,30 @@ voltar para um banco externo (PostgreSQL).
 - **/perfil** (clique no retrato/nome no lobby): o nome é fixo; dá para trocar a senha (pede a atual e encerra as outras
   sessões abertas) e ver as colocações das últimas partidas, ranqueadas (com a variação de rating) e mesas comuns.
 - **Personagem** (só no PC): “Personalizar personagem” abre o editor 3D (three.js, carregado só quando abre). As escolhas
-  ficam em 15 bytes no banco (`User.avatar`, formato em `src/lib/avatar.ts`): sexo, altura (60–310 cm), cor e tamanho
-  do cabelo (loiro, castanho, preto ou ruivo), olhos (pálpebra dupla/monólidos), cor da íris (RGB), orelhas (normais/élficas), braços (masculino) e busto,
-  quadril, cintura e coxas (feminino).
-- **Personagem feminina**: a boneca vitoriana comprada no Meshy (`public/personagem/boneca.glb`, ~1,3 MB), preparada
-  por `scripts/boneca.py` a partir do `.blend` original (malha única com corpo, roupa e cabelo, em pose T, e uma
-  textura). O script separa o cabelo pela cor da textura, baixa os braços (pose A), cria as deformações do editor como
+  ficam em 16 bytes no banco (`User.avatar`, formato em `src/lib/avatar.ts`; os perfis antigos têm 15 e leem a
+  qualidade baixa): sexo, altura (60–310 cm), cor e tamanho do cabelo (loiro, castanho, preto ou ruivo), olhos
+  (pálpebra dupla/monólidos), cor da íris (RGB), orelhas (normais/élficas), braços (masculino), busto, quadril, cintura
+  e coxas (feminino) e a qualidade do modelo 3D (feminino: baixa, média ou alta, na aba Geral).
+- **Personagem feminina**: a boneca vitoriana comprada no Meshy, em três qualidades
+  (`public/personagem/boneca-baixa.glb` ~1,5 MB, `boneca-media.glb` ~3,4 MB e `boneca-alta.glb` ~6,2 MB: o mesmo modelo
+  com mais triângulos e texturas de relevo maiores; só a escolhida é baixada, e trocar mostra o aviso de carregando
+  até a outra chegar), preparadas por `scripts/boneca.py` a partir dos arquivos originais (malha única com corpo,
+  roupa e cabelo, em pose T, e uma textura). O script separa o cabelo pela cor da textura, baixa os braços (pose A),
+  mede cintura, busto e pernas em fatias da malha (assim as deformações caem no mesmo lugar nas três), cria as deformações do editor como
   shape keys (busto, cintura, quadril e coxas, para menos e para mais), refaz o pescoço/ombros/alto das costas que o
-  cabelo cobria (para os cabelos curto e médio), gera as orelhas de elfo e mede olhos, íris e pálpebras. No navegador
+  cabelo cobria (para os cabelos curto e médio: uma pele nova por cima dos furos, que some em degradê sobre a pele em
+  volta e esconde as sombras de cabelo pintadas na textura; a beira dos furos e a da roupa que encosta nela vão para
+  baixo dela, e as pontas de mecha soltas que estavam no corpo passam para o cabelo), gera as orelhas de elfo e mede
+  olhos, íris e pálpebras. No navegador
   (`src/components/avatar/boneca.ts`) as deformações são somadas na CPU; o cabelo é cortado no shader pela altura (os
   quatro tamanhos) e recolorido a partir do brilho da textura (loiro é a cor original); a íris azul da textura vira a
-  cor escolhida; nos monólidos a pálpebra é redesenhada mais baixa e sem o vinco. Se a boneca não carregar, volta a
-  personagem do MakeHuman abaixo.
-  - Para refazer: ponha o `.blend` em `Modelo/` (fica fora do git — é um modelo pago e o repositório é público) e rode
-    `python3.11 -I scripts/boneca.py` com o Blender como módulo Python (`pip install bpy==4.4.0`, que pede Python 3.11)
-    ou `blender -b -P scripts/boneca.py -- Modelo/arquivo.blend`. O script grava o `.glb` e o endereço com o hash em
-    `src/components/avatar/boneca-arquivo.ts`.
+  cor escolhida; nos monólidos a pálpebra é redesenhada mais baixa e sem o vinco. Se uma qualidade não carregar, volta
+  para a baixa; se nem ela, para a personagem do MakeHuman abaixo.
+  - Para refazer: ponha os originais em `Modelo/` como `baixa.blend` (ou `.glb`), `media.glb` e `alta.glb` (ficam fora
+    do git — é um modelo pago e o repositório é público) e rode `python3.11 -I scripts/boneca.py` com o Blender como
+    módulo Python (`pip install bpy==4.4.0`, que pede Python 3.11), ou só algumas: `python3.11 -I scripts/boneca.py
+    media=Modelo/outro.glb` (também `blender -b -P scripts/boneca.py -- media=...`). O script grava os `.glb` e os
+    endereços com o hash (e o tamanho de cada um) em `src/components/avatar/boneca-arquivo.ts`.
 - **Modelo (masculino)**: corpo, roupa colante, olhos, cílios e os “targets” de forma vêm do [MakeHuman](https://github.com/makehumancommunity/makehuman)
   (licença CC0). `npm run personagem` baixa esses arquivos (numa versão fixa do repositório), divide a roupa colante
   (tronco, mangas, calça, botas), gera os cabelos e grava tudo em `public/personagem/corpo.bin` e `cabelo.bin` (os

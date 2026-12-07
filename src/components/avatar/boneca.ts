@@ -1,5 +1,6 @@
 /**
- * Personagem feminina: a boneca vitoriana (public/personagem/boneca.glb, preparada por scripts/boneca.py).
+ * Personagem feminina: a boneca vitoriana (public/personagem/boneca-<qualidade>.glb, preparada por scripts/boneca.py),
+ * em três qualidades (o mesmo modelo com 10, 40 e 100 mil triângulos e texturas de relevo maiores).
  *
  * O arquivo traz o corpo (pele e roupa), o cabelo separado, a nuca refeita (para o cabelo curto) e as orelhas de elfo,
  * todos com as mesmas deformações do editor (busto, cintura, quadril, coxas) como shape keys. Aqui:
@@ -15,7 +16,7 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { avatarWeights, type Avatar } from "@/lib/avatar";
-import { BONECA_URL } from "./boneca-arquivo";
+import { BONECA_URLS } from "./boneca-arquivo";
 import { HAIR_RGB } from "./hair";
 
 /** dados que o script de preparo grava em `extras` do nó "corpo" */
@@ -42,12 +43,18 @@ interface Lid {
   pele: [number, number, number];
 }
 
-let loading: Promise<THREE.Group> | null = null;
+const loading = new Map<number, Promise<THREE.Group>>();
 
-export function loadBoneca(url = BONECA_URL): Promise<THREE.Group> {
-  loading ??= new GLTFLoader().loadAsync(url).then((g) => g.scene);
-  loading.catch(() => (loading = null));
-  return loading;
+/** o arquivo de uma qualidade (0 baixa, 1 média, 2 alta), baixado uma vez só */
+export function loadBoneca(quality: number): Promise<THREE.Group> {
+  const q = Math.max(0, Math.min(BONECA_URLS.length - 1, Math.round(quality) || 0));
+  let p = loading.get(q);
+  if (!p) {
+    p = new GLTFLoader().loadAsync(BONECA_URLS[q]).then((g) => g.scene);
+    p.catch(() => loading.delete(q));
+    loading.set(q, p);
+  }
+  return p;
 }
 
 /** Uma das malhas do arquivo: posições neutras, deformações e as normais calculadas sobre os vértices soldados. */
@@ -237,14 +244,22 @@ export class DollModel {
     const m = src.clone();
     this.mats.push(m);
     if (kind === "hair") m.side = THREE.DoubleSide;
-    // o relevo desse modelo vem na convenção do DirectX (verde para baixo): com o sinal do glTF o rosto ganhava uma
-    // emenda de luz no meio
-    if (m.normalMap) m.normalScale.set(1, 1);
+    // (o relevo segue a convenção do glTF, com o sinal que o GLTFLoader já acerta: o rosto tem as duas metades
+    // espelhadas na textura, e com o verde invertido cada metade pegava a luz de um lado, uma emenda no meio do nariz
+    // e da boca)
     // as peças novas (pescoço, orelhas) têm a UV toda num ponto só de pele: sem variação de UV não há relevo a aplicar
     // (as derivadas zeradas davam um chuvisco)
     if (kind === "nape" || kind === "ears") m.normalMap = null;
-    // o pescoço refeito vem pintado por vértice (a pele de volta do buraco, esticada para dentro)
-    if (kind === "nape") m.map = null;
+    // o pescoço refeito vem pintado por vértice (a pele de volta do buraco, esticada para dentro), e em volta dos
+    // buracos cobre a pele que existe cada vez mais transparente (o alfa da cor): por cima dela, sem brigar
+    if (kind === "nape") {
+      m.map = null;
+      m.transparent = true;
+      m.depthWrite = true;
+      m.polygonOffset = true;
+      m.polygonOffsetFactor = -1;
+      m.polygonOffsetUnits = -4;
+    }
     // (o GLTFLoader liga o sombreamento chapado quando o arquivo vem sem normais; elas são calculadas aqui)
     m.flatShading = false;
     const u = this.uni;
@@ -323,8 +338,9 @@ diffuseColor *= sampledDiffuseColor;
   float k = pow(lum / uHairLum, 1.15);
   vec3 tint = mix(uHair * k, vec3(dot(uHair, vec3(0.2126, 0.7152, 0.0722)) * k), 0.25 * smoothstep(1.0, 2.0, k));
   diffuseColor.rgb = mix(diffuseColor.rgb, tint, uHairMix);
-  // o avesso das mechas (aparece no corte) fica na sombra
-  if (!gl_FrontFacing) diffuseColor.rgb *= 0.35;
+  // o avesso das mechas: no corte é a ponta delas, quase da cor do cabelo (bem escuro virava uma risca marrom); mais
+  // para dentro, na sombra
+  if (!gl_FrontFacing) diffuseColor.rgb *= uCut > 0.0 ? mix(0.78, 0.45, smoothstep(0.015, 0.07, vRest.y - cutLine(vRest))) : 0.45;
 }`,
         );
       }

@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { AVATAR_DEFAULT, HAIR_COLORS, HAIR_LENGTHS, HEIGHT_MAX, HEIGHT_MIN, heightCm, sameAvatar, type Avatar } from "@/lib/avatar";
+import { AVATAR_DEFAULT, HAIR_COLORS, HAIR_LENGTHS, HEIGHT_MAX, HEIGHT_MIN, QUALITIES, heightCm, sameAvatar, type Avatar } from "@/lib/avatar";
+import { BONECA_MB } from "../avatar/boneca-arquivo";
 import { HAIR_RGB } from "../avatar/hair";
 import { AvatarStage, type Focus } from "../avatar/stage";
 
@@ -39,7 +40,8 @@ function heightWord(cm: number): string {
   return "colosso";
 }
 
-function randomAvatar(): Avatar {
+/** um personagem sorteado (a qualidade do modelo não é sorteada: fica a escolhida) */
+function randomAvatar(quality: number): Avatar {
   const r = Math.random;
   const female = r() < 0.5;
   // quase sempre gente comum; às vezes alguém bem pequeno ou um gigante
@@ -58,6 +60,7 @@ function randomAvatar(): Avatar {
     hip: mid(),
     waist: mid(),
     thigh: mid(),
+    quality,
   };
 }
 
@@ -70,6 +73,8 @@ export function CharacterCreator({ initial, onClose, onSaved }: { initial: Avata
   const [tab, setTab] = useState<Tab>("geral");
   const [view, setView] = useState<Focus>("corpo");
   const [state, setState] = useState<"loading" | "ok" | "fail">("loading");
+  /** baixando o modelo de outra qualidade */
+  const [fetching, setFetching] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const host = useRef<HTMLDivElement>(null);
@@ -81,7 +86,7 @@ export function CharacterCreator({ initial, onClose, onSaved }: { initial: Avata
     let st: AvatarStage | null = null;
     let dead = false;
     try {
-      st = new AvatarStage(host.current!);
+      st = new AvatarStage(host.current!, { onBusy: (b) => !dead && setFetching(b) });
     } catch {
       // eslint-disable-next-line react-hooks/set-state-in-effect
       setState("fail");
@@ -150,8 +155,8 @@ export function CharacterCreator({ initial, onClose, onSaved }: { initial: Avata
     <div className="pf-cc" role="dialog" aria-modal="true" aria-label="Personalizar personagem">
       <div className="pf-cc-view">
         <div ref={host} className="pf-cc-canvas" />
-        {state === "loading" && (
-          <div className="pf-cc-load">
+        {(state === "loading" || (state === "ok" && fetching)) && (
+          <div className="pf-cc-load" aria-label="Carregando o personagem">
             <i className="pf-spin" />
           </div>
         )}
@@ -207,6 +212,14 @@ export function CharacterCreator({ initial, onClose, onSaved }: { initial: Avata
                 <Range value={a.height} max={HEIGHT_MAX - HEIGHT_MIN} onChange={(v) => set({ height: v })} lo={`${HEIGHT_MIN} cm`} hi={`${HEIGHT_MAX} cm`} label="Altura" />
               </Field>
               <p className="pf-cc-note">O barril ao lado tem 90 cm.</p>
+              {a.female && (
+                <>
+                  <Field label="Qualidade" value={`${BONECA_MB[a.quality]?.toLocaleString("pt-BR")} MB`}>
+                    <Seg value={a.quality} options={[...QUALITIES]} onChange={(v) => set({ quality: v })} />
+                  </Field>
+                  <p className="pf-cc-note">Mais qualidade, mais detalhes no corpo, no rosto e no cabelo, mas o modelo pesa mais para baixar e desenhar.</p>
+                </>
+              )}
             </>
           )}
           {tab === "rosto" && (
@@ -286,13 +299,13 @@ export function CharacterCreator({ initial, onClose, onSaved }: { initial: Avata
         </div>
         <footer className="pf-cc-foot">
           <div className="pf-cc-row">
-            <button type="button" className="pf-cc-link" onClick={() => set(randomAvatar())}>
+            <button type="button" className="pf-cc-link" onClick={() => set(randomAvatar(a.quality))}>
               <svg viewBox="0 0 24 24" aria-hidden>
                 <path d="M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Zm2.5 3a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3Zm9 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3Zm-4.5 4.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3ZM7.5 15a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3Zm9 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3Z" />
               </svg>
               Aleatório
             </button>
-            <button type="button" className="pf-cc-link" onClick={() => set({ ...AVATAR_DEFAULT, iris: [...AVATAR_DEFAULT.iris] })}>
+            <button type="button" className="pf-cc-link" onClick={() => set({ ...AVATAR_DEFAULT, iris: [...AVATAR_DEFAULT.iris], quality: a.quality })}>
               <svg viewBox="0 0 24 24" aria-hidden>
                 <path d="M12 4a8 8 0 1 1-7.7 10h2.1A6 6 0 1 0 12 6v3L7.5 5 12 1Z" />
               </svg>

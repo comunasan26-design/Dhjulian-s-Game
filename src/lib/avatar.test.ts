@@ -14,6 +14,7 @@ const sample: Avatar = {
   hip: 7,
   waist: 128,
   thigh: 200,
+  quality: 2,
 };
 
 describe("personagem", () => {
@@ -25,11 +26,16 @@ describe("personagem", () => {
     expect(AVATAR_DEFAULT.elf).toBe(false);
   });
 
-  it("guarda em 15 bytes e lê de volta igual", () => {
+  it("guarda em 16 bytes e lê de volta igual", () => {
     const b = encodeAvatar(sample);
     expect(b.length).toBe(AVATAR_BYTES);
     expect(decodeAvatar(b)).toEqual(sample);
     expect(heightCm(sample)).toBe(310);
+  });
+
+  it("lê os perfis antigos, de 15 bytes (sem a qualidade): qualidade baixa", () => {
+    const old = encodeAvatar(sample).slice(0, 15);
+    expect(decodeAvatar(old)).toEqual({ ...sample, quality: 0 });
   });
 
   it("bytes estranhos viram o personagem padrão", () => {
@@ -39,7 +45,9 @@ describe("personagem", () => {
   });
 
   it("valida e limita o que vem do navegador", () => {
-    expect(parseAvatar({ ...sample, height: 999, hairColor: 7, iris: [300, -5, 1.6] })).toMatchObject({ height: 250, hairColor: 3, iris: [255, 0, 2] });
+    expect(parseAvatar({ ...sample, height: 999, hairColor: 7, iris: [300, -5, 1.6], quality: 9 })).toMatchObject({ height: 250, hairColor: 3, iris: [255, 0, 2], quality: 2 });
+    // (o navegador de antes da qualidade não manda o campo)
+    expect(parseAvatar({ ...sample, quality: undefined })).toMatchObject({ quality: 0 });
     expect(parseAvatar({ ...sample, female: "sim" })).toBeNull();
     expect(parseAvatar({ ...sample, iris: [1, 2] })).toBeNull();
     expect(parseAvatar(null)).toBeNull();

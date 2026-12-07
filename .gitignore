@@ -53,3 +53,5 @@ next-env.d.ts
 # modelo 3D comprado (fonte da boneca, veja scripts/boneca.py): não vai para o repositório público
 /Modelo/*.blend
 /Modelo/*.blend1
+/Modelo/*.glb
+/Modelo/*.gltf
