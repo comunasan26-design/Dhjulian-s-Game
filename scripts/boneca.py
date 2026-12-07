@@ -534,9 +534,45 @@ def nape(V, F, UV, tex, faces, col, arm_w, cut_top):
             if ((hh < 25) | (hh > 330))[0] and ss[0] > 0.05 and vv[0] > 0.6:
                 C[i, j] = srgb_to_linear(px)
                 known_c[i, j] = True
+    # o corpo é simétrico e os enfeites não: um ponto bem mais longe que o do outro lado (a fita pendurada do lado da
+    # cabeça) não é pele, e virava um espinho saindo da nuca
+    mirror = (-np.arange(T)) % T
+    Rm = np.where(known[:, mirror], R[:, mirror], np.inf)
+    odd = known & (R > Rm + 0.03)
+    known &= ~odd
+    known_c &= ~odd
     if not (~known).any():
         return None
-    R = laplace(R, known)
+    # no alto (o pescoço, já dentro do cabelo) o que falta é do tamanho do pescoço que existe na mesma altura: sem isso
+    # a média puxava a largura dos ombros para cima e a nuca virava uma corcunda
+    fixed = known.copy()
+    for i, z in enumerate(zs):
+        if z >= cut_top - 0.035 and known[i].any() and not known[i].all():
+            R[i, ~known[i]] = np.median(R[i, known[i]])
+            fixed[i] = True
+    R = laplace(R, fixed)
+    # costas chapadas: subindo, nenhum ponto refeito fica mais para trás que a fileira de baixo, e perto do pescoço
+    # as costas descem até ele em rampa (sem degrau); depois, uma suavizada de lado a lado (sem sulco no meio)
+    def flatten():
+        for j, t in enumerate(th):
+            back = -math.cos(t)
+            if back < 0.5:
+                continue
+            for i in range(1, len(zs)):
+                if known[i, j]:
+                    continue
+                ay0, ay1 = float(axis_y(zs[i - 1])), float(axis_y(zs[i]))
+                slope = 0.9 * smooth(1.28, 1.38, zs[i])
+                limit = ay0 + back * R[i - 1, j] - slope * dz
+                # (nunca mais fino que um pescoço)
+                R[i, j] = max(min(R[i, j], (limit - ay1) / back), 0.04)
+
+    # alisa e aplaina juntos até assentar (sem quinas onde a trava das costas pega)
+    for _ in range(400):
+        up = np.concatenate([R[1:2], R[:-1]])
+        dn = np.concatenate([R[1:], R[-2:-1]])
+        R = np.where(fixed, R, (np.roll(R, 1, 1) + np.roll(R, -1, 1) + up + dn) / 4)
+        flatten()
     C = laplace(C, known_c)
     sel = ~known
     for _ in range(2):
