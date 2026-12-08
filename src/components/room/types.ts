@@ -1,4 +1,5 @@
 import type { GameView } from "@/game/engine";
+import type { Mesa3DView } from "@/game/mesa3d";
 
 export interface RoomInfo {
   code: string;
@@ -18,4 +19,6 @@ export interface RoomInfo {
 export interface RoomPayload {
   room: RoomInfo;
   game: GameView | null;
+  /** sala de depuração 3D (00000): a mesa em vez do jogo */
+  mesa3d?: Mesa3DView;
 }

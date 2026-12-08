@@ -1,0 +1,80 @@
+import { describe, expect, it } from "vitest";
+import { AVATAR_DEFAULT } from "../lib/avatar";
+import { applyMesa3D, createMesa3D, lugares, MESA, mesa3dView, PERIMETRO, RECUO, stepMesa3DBots, type Rng } from "./mesa3d";
+
+/** sorteio previsível */
+function rng(seed = 1): Rng {
+  let s = seed;
+  return { int: (max) => ((s = (s * 1103515245 + 12345) % 2 ** 31), s % max) };
+}
+
+const humans = [
+  { id: "a", name: "Ana", avatar: AVATAR_DEFAULT },
+  { id: "b", name: "Beto", avatar: { ...AVATAR_DEFAULT, height: 200 } },
+];
+
+describe("lugares em volta da mesa", () => {
+  it("de 2 a 9, a RECUO da borda, virados para a mesa e espaçados por igual", () => {
+    for (let n = 2; n <= 9; n++) {
+      const ls = lugares(n);
+      expect(ls).toHaveLength(n);
+      const half = (MESA.comp - MESA.larg) / 2;
+      for (const l of ls) {
+        // distância até o "osso" da mesa (o segmento do meio) = meia largura + recuo
+        const cx = Math.max(-half, Math.min(half, l.x));
+        expect(Math.hypot(l.x - cx, l.z)).toBeCloseTo(MESA.larg / 2 + RECUO, 5);
+        // olhando para o osso
+        const fx = Math.sin(l.yaw), fz = Math.cos(l.yaw);
+        expect(fx * (cx - l.x) + fz * (0 - l.z)).toBeGreaterThan(0);
+      }
+      // vizinhos longe um do outro (a reta entre eles é mais curta que o caminho em volta)
+      for (let i = 0; i < n; i++) {
+        const a = ls[i], b = ls[(i + 1) % n];
+        expect(Math.hypot(a.x - b.x, a.z - b.z)).toBeGreaterThan((PERIMETRO / n) * 0.5);
+      }
+    }
+  });
+});
+
+describe("mesa da sala de depuração", () => {
+  it("dá 5 cartas a cada um e só mostra a própria mão", () => {
+    const s = createMesa3D(humans, [{ id: "bot-1", name: "Grimbold" }], rng(), 1000);
+    expect(s.seats.map((p) => p.bot)).toEqual([false, false, true]);
+    for (const p of s.seats) expect(s.hands[p.id]).toHaveLength(5);
+    const v = mesa3dView(s, "a");
+    expect(v.hand).toEqual(s.hands.a);
+    expect(v.counts).toEqual({ a: 5, b: 5, "bot-1": 5 });
+    expect(JSON.stringify(v)).not.toContain(JSON.stringify(s.hands.b));
+  });
+
+  it("jogar, pegar de volta e comprar", () => {
+    const s = createMesa3D(humans, [], rng(), 0);
+    const c = s.hands.a[0];
+    expect(applyMesa3D(s, "a", { t: "jogar", uid: c.uid, x: 9, z: -9, rot: 0.3 }, rng())).toBeNull();
+    expect(s.table).toHaveLength(1);
+    // dentro da mesa
+    expect(s.table[0]).toMatchObject({ uid: c.uid, x: MESA.comp / 2, z: -MESA.larg / 2, by: "a" });
+    expect(applyMesa3D(s, "a", { t: "jogar", uid: c.uid, x: 0, z: 0, rot: 0 }, rng())).toMatch(/mão/);
+    expect(applyMesa3D(s, "b", { t: "pegar", uid: c.uid }, rng())).toBeNull();
+    expect(s.hands.b.at(-1)).toEqual({ uid: c.uid, def: c.def });
+    expect(applyMesa3D(s, "a", { t: "comprar", deck: "door" }, rng())).toBeNull();
+    expect(s.hands.a).toHaveLength(5);
+    expect(applyMesa3D(s, "x", { t: "comprar", deck: "door" }, rng())).toMatch(/não está/);
+  });
+
+  it("os bots põem cartas na frente do lugar deles, sem gestos aleatórios", () => {
+    const s = createMesa3D([humans[0]], [{ id: "bot-1", name: "Grimbold" }], rng(), 0);
+    expect(stepMesa3DBots(s, rng(), 1000)).toBe(false);
+    const r = rng(7);
+    for (let t = 0; t < 40; t++) stepMesa3DBots(s, r, s.botNextAt);
+    expect(s.table.length).toBeGreaterThan(30);
+    const l = lugares(2)[1];
+    for (const c of s.table) {
+      expect(c.by).toBe("bot-1");
+      // mais perto do lugar do bot do que do outro
+      const o = lugares(2)[0];
+      expect(Math.hypot(c.x - l.x, c.z - l.z)).toBeLessThan(Math.hypot(c.x - o.x, c.z - o.z));
+    }
+    expect(s.hands["bot-1"].length).toBeGreaterThan(0);
+  });
+});

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { PIN_KEY, type PinHandoff } from "../tavern/Dialogs";
 import type { RoomInfo } from "./types";
 import { Board } from "../game/Board";
@@ -10,6 +10,8 @@ import { useRoom } from "./useRoom";
 import { WaitingRoom } from "./WaitingRoom";
 import { RankedResult } from "../ranked/RankedResult";
 import { useVeilHold } from "../PageVeil";
+import { SALA_DEBUG } from "../sala3d/codigo";
+import { Sala3D } from "../sala3d/Sala3D";
 
 /** o cartaz acabou de ser pregado nesta mesa (até alguns segundos atrás) */
 function readPin(code: string): PinHandoff | null {
@@ -24,7 +26,16 @@ function readPin(code: string): PinHandoff | null {
 const noSub = () => () => {};
 
 export function RoomClient({ code, meId }: { code: string; meId: string }) {
-  const { payload, needsJoin, fatal, toast, setToast, conn, busy, act, roomCall } = useRoom(code);
+  const { payload, needsJoin, fatal, toast, setToast, conn, busy, act, act3d, roomCall } = useRoom(code);
+  // a sala de depuração 3D se acha só pelo código: quem chega já entra (se ainda não começou)
+  const debug = code === SALA_DEBUG;
+  const autoJoin = useRef(false);
+  const [joinFailed, setJoinFailed] = useState(false);
+  useEffect(() => {
+    if (!debug || !needsJoin || autoJoin.current) return;
+    autoJoin.current = true;
+    void roomCall("join").then((ok) => setJoinFailed(!ok));
+  }, [debug, needsJoin, roomCall]);
   // vindo do cartaz recém-pregado: a sala de espera aparece no mesmo lugar, já com o que se sabe da mesa
   const pinRaw = useSyncExternalStore(
     noSub,
@@ -72,6 +83,8 @@ export function RoomClient({ code, meId }: { code: string; meId: string }) {
         </Link>
       </main>
     );
+  } else if (needsJoin && debug && !joinFailed) {
+    content = <WaitingRoom room={null} meId={meId} busy={busy} roomCall={roomCall} />;
   } else if (needsJoin) {
     content = (
       <main className="flex flex-1 flex-col items-center justify-center gap-4 p-6">
@@ -86,6 +99,8 @@ export function RoomClient({ code, meId }: { code: string; meId: string }) {
     );
   } else if (!payload) {
     content = <WaitingRoom room={draft} meId={meId} busy={busy} roomCall={roomCall} arrived={arrived} />;
+  } else if (payload.mesa3d) {
+    content = <Sala3D mesa={payload.mesa3d} meId={meId} act3d={act3d} sair={() => roomCall("leave")} />;
   } else if (!payload.game) {
     content = <WaitingRoom room={payload.room} meId={meId} busy={busy} roomCall={roomCall} arrived={arrived} />;
   } else {

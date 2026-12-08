@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Action } from "@/game/engine";
+import type { Mesa3DAction } from "@/game/mesa3d";
 import type { RoomPayload } from "./types";
 
 export type ConnState = "connecting" | "online" | "reconnecting" | "offline";
@@ -87,6 +88,7 @@ export function useRoom(code: string) {
         if (!prev) return prev;
         const set = new Set(online);
         return {
+          ...prev,
           room: { ...prev.room, players: prev.room.players.map((p) => ({ ...p, online: set.has(p.id) })) },
           game: prev.game ? { ...prev.game, players: prev.game.players.map((p) => ({ ...p, online: set.has(p.id) })) } : null,
         };
@@ -157,6 +159,21 @@ export function useRoom(code: string) {
     [code, accept, router],
   );
 
+  /** sala de depuração 3D: ação na mesa (sem travar a tela enquanto vai) */
+  const act3d = useCallback(
+    async (action: Mesa3DAction): Promise<boolean> => {
+      try {
+        accept(await api<RoomPayload>(`/api/rooms/${code}/mesa3d`, { method: "POST", body: JSON.stringify({ action }) }));
+        return true;
+      } catch (e) {
+        setToast((e as Error).message);
+        void refresh();
+        return false;
+      }
+    },
+    [code, accept, refresh],
+  );
+
   const roomCall = useCallback(
     async (path: "join" | "leave" | "start" | "kick" | "bots", body?: unknown) => {
       setBusy(true);
@@ -180,5 +197,5 @@ export function useRoom(code: string) {
     [code, accept],
   );
 
-  return { payload, needsJoin, fatal, toast, setToast, conn, busy, act, roomCall, refresh };
+  return { payload, needsJoin, fatal, toast, setToast, conn, busy, act, act3d, roomCall, refresh };
 }

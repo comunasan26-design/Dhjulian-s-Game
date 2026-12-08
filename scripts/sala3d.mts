@@ -1,10 +1,11 @@
 /**
  * Modelos da sala 3D de testes (código 00000), feitos no Meshy:
- *   - mesa e cadeira: multi-imagem → 3D, a partir das vistas recortadas das folhas de referência em scripts/sala3d/;
+ *   - mesa, cadeira e livro (os que deixam os mais baixos na altura da mesa): multi-imagem → 3D, a partir das
+ *     vistas recortadas das folhas de referência em scripts/sala3d/;
  *   - personagens: o rigging (esqueleto) dos modelos do editor (boneca, boneco e Noite de gala, na qualidade baixa)
- *     e as animações da biblioteca do Meshy (andar até a cadeira e sentar, sentado parado, gestos sentado).
+ *     e as animações da biblioteca do Meshy (andar sem sair do lugar, em pé parado, sentar, sentado parado).
  *
- *   MESHY_API_KEY=... npx tsx scripts/sala3d.mts gerar [mesa] [cadeira]   (≈ 30 créditos cada)
+ *   MESHY_API_KEY=... npx tsx scripts/sala3d.mts gerar [mesa] [cadeira] [livro]   (≈ 30 créditos cada)
  *   MESHY_API_KEY=... npx tsx scripts/sala3d.mts rig [f] [m] [n]           (5 do rigging + 3 por animação, cada)
  *   npx tsx scripts/sala3d.mts preparar                                     (sem créditos: grava public/sala3d/)
  *
@@ -46,14 +47,28 @@ const REF: Record<string, { sheet: string; crops: [number, number, number, numbe
     ],
     polys: 8000,
   },
+  livro: {
+    sheet: "scripts/sala3d/livro.webp",
+    // capa (de pé), três quartos, lombada, corte das folhas
+    crops: [
+      [480, 28, 770, 392],
+      [20, 40, 400, 380],
+      [980, 28, 1105, 392],
+      [140, 440, 270, 810],
+    ],
+    polys: 6000,
+  },
 };
 
 /**
  * Animações da biblioteca do Meshy (ids de https://docs.meshy.ai/en/api/animation-library), na ordem dos clipes no
- * arquivo: andar até a cadeira e sentar, sentado parado e gestos sentado.
+ * arquivo: andar sem sair do lugar (o caminho é feito no jogo, em volta das cadeiras), em pé parado, duas formas de
+ * sentar a partir de em pé (de costas para a cadeira) e sentado parado.
  */
-const ACTIONS = { f: [60, 32, 307, 354, 357], m: [60, 33, 307, 354, 357], n: [60, 32, 307, 354, 357] } as const;
-export const CLIPS = ["sentar", "sentado", "falar", "aplaudir", "joinha"] as const;
+const ACTIONS = { f: [613, 0, 57, 58, 32], m: [613, 0, 57, 58, 33], n: [613, 0, 57, 58, 32] } as const;
+export const CLIPS = ["andar", "parado", "sentar", "sentar2", "sentado"] as const;
+/** os clipes que vão para o jogo ("sentar2", que anda antes de sentar, ficou de fora) */
+const USADOS = ["andar", "parado", "sentar", "sentado"];
 type Kind = keyof typeof ACTIONS;
 const SRC: Record<Kind, string> = { f: "public/personagem/boneca-baixa.glb", m: "public/personagem/boneco-baixa.glb", n: "public/personagem/noite-baixa.glb" };
 
@@ -179,10 +194,12 @@ async function rig(kind: Kind) {
   }
   const rigged = await wait("rigging", rigId, `rig ${kind}`);
   await save(rigged.result.rigged_character_glb_url, path.join(RAW, `rig-${kind}-personagem.glb`));
-  let animId = ids(`rig-${kind}`).anim as string | undefined;
+  // (uma tarefa por conjunto de animações: mudar a lista pede outra)
+  const animKey = `anim-${ACTIONS[kind].join("-")}`;
+  let animId = ids(`rig-${kind}`)[animKey] as string | undefined;
   if (!animId) {
     animId = await post("animations", { rig_task_id: rigId, action_ids: ACTIONS[kind] });
-    keepIds(`rig-${kind}`, { anim: animId });
+    keepIds(`rig-${kind}`, { [animKey]: animId });
   }
   const anim = await wait("animations", animId, `animações ${kind}`);
   await save(anim.result.animation_glb_url, path.join(RAW, `rig-${kind}.glb`));
@@ -190,7 +207,7 @@ async function rig(kind: Kind) {
 
 // ------------------------------------------------------------------ preparo para o jogo
 
-/** mesa/cadeira: texturas menores, em metros, com o centro embaixo na origem e a altura dada */
+/** mesa/cadeira/livro: texturas menores, em metros, com o centro embaixo na origem e a altura dada (o livro já vem deitado) */
 async function prepMovel(name: string, height: number, tex: number) {
   const { json, bin } = readGlb(readFileSync(path.join(RAW, `${name}.glb`)));
   const vs = views(json, bin);
@@ -208,8 +225,8 @@ async function prepMovel(name: string, height: number, tex: number) {
       }
     }
   const s = height / (hi[1] - lo[1]);
-  const t = [-(lo[0] + hi[0]) / 2, -lo[1], -(lo[2] + hi[2]) / 2].map((v) => v * s);
   const scene = json.scenes[json.scene ?? 0];
+  const t = [-(lo[0] + hi[0]) / 2, -lo[1], -(lo[2] + hi[2]) / 2].map((v) => v * s);
   json.nodes.push({ name, matrix: [s, 0, 0, 0, 0, s, 0, 0, 0, 0, s, 0, t[0], t[1], t[2], 1], children: scene.nodes });
   scene.nodes = [json.nodes.length - 1];
   const glb = pack(json, vs);
@@ -228,6 +245,7 @@ function prepRig(kind: Kind) {
       for (const k of Object.keys(p.attributes)) if (!["POSITION", "JOINTS_0", "WEIGHTS_0"].includes(k)) delete p.attributes[k];
     }
   json.animations?.forEach((a: Json, i: number) => (a.name = CLIPS[i] ?? a.name));
+  json.animations = json.animations?.filter((a: Json) => USADOS.includes(a.name));
   // o Meshy devolve a malha desindexada (3 vértices por triângulo): junta os repetidos
   for (const m of json.meshes)
     for (const p of m.primitives) {
@@ -293,5 +311,6 @@ else if (cmd === "rig") await Promise.all(((args.length ? args : Object.keys(ACT
 else if (cmd === "preparar") {
   if (existsSync(path.join(RAW, "mesa.glb"))) await prepMovel("mesa", 0.78, 2048);
   if (existsSync(path.join(RAW, "cadeira.glb"))) await prepMovel("cadeira", 1.0, 512);
+  if (existsSync(path.join(RAW, "livro.glb"))) await prepMovel("livro", 0.09, 512);
   for (const k of Object.keys(ACTIONS) as Kind[]) if (existsSync(path.join(RAW, `rig-${k}.glb`))) prepRig(k);
 } else console.log("uso: sala3d.mts gerar|rig|preparar [nomes]");

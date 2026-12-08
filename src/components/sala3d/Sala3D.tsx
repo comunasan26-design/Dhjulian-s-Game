@@ -1,22 +1,41 @@
 "use client";
 
-import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { useVeilHold } from "@/components/PageVeil";
-import type { Avatar } from "@/lib/avatar";
+import type { Mesa3DAction, Mesa3DView } from "@/game/mesa3d";
 import { SALA_DEBUG } from "./codigo";
 import type { Fase, Sala3D as Cena } from "./cena";
 
-/** Sala de depuração 3D (código 00000): a cena (cena.ts) e os botões por cima dela. */
-export function Sala3D({ name, avatar }: { name: string; avatar: Avatar }) {
+/** Sala de depuração 3D (código 00000): a cena (cena.ts) com a mesa vinda do servidor e os botões por cima dela. */
+export function Sala3D({
+  mesa,
+  meId,
+  act3d,
+  sair,
+}: {
+  mesa: Mesa3DView;
+  meId: string;
+  act3d: (a: Mesa3DAction) => Promise<boolean>;
+  sair: () => Promise<boolean>;
+}) {
+  const router = useRouter();
   const wrap = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const cena = useRef<Cena | null>(null);
+  // o último estado (a cena é criada uma vez e depois só recebe as mudanças)
+  const ultima = useRef(mesa);
   const [fase, setFase] = useState<Fase>("carregando");
   const [erro, setErro] = useState<string | null>(null);
   const [dica, setDica] = useState(true);
   const [prog, setProg] = useState(0);
+  const [saindo, setSaindo] = useState(false);
   useVeilHold(fase === "carregando" && !erro);
+
+  useEffect(() => {
+    ultima.current = mesa;
+    cena.current?.sync(mesa);
+  }, [mesa]);
 
   useEffect(() => {
     let alive = true;
@@ -25,16 +44,18 @@ export function Sala3D({ name, avatar }: { name: string; avatar: Avatar }) {
     import("./cena")
       .then(async ({ Sala3D }) => {
         if (!alive || !canvas.current || !wrap.current) return;
-        s = new Sala3D(
-          canvas.current,
-          { name, avatar },
-          { fase: (f) => alive && setFase(f), progresso: (feito, total) => alive && setProg(feito / total) },
-        );
+        s = new Sala3D(canvas.current, meId, ultima.current, {
+          fase: (f) => alive && setFase(f),
+          progresso: (feito, total) => alive && setProg(feito / total),
+          acao: act3d,
+        });
         cena.current = s;
         ro = new ResizeObserver(() => s?.resize());
         ro.observe(wrap.current);
         await s.load();
-        if (alive) s.start();
+        if (!alive) return;
+        s.sync(ultima.current);
+        s.start();
       })
       .catch((e: unknown) => alive && setErro(e instanceof Error ? e.message : String(e)));
     return () => {
@@ -43,7 +64,7 @@ export function Sala3D({ name, avatar }: { name: string; avatar: Avatar }) {
       s?.dispose();
       cena.current = null;
     };
-  }, [name, avatar]);
+  }, [meId, act3d]);
 
   // a dica some sozinha depois de um tempo
   useEffect(() => {
@@ -52,19 +73,29 @@ export function Sala3D({ name, avatar }: { name: string; avatar: Avatar }) {
     return () => clearTimeout(t);
   }, [fase]);
 
+  const sairDaMesa = async () => {
+    if (saindo) return;
+    setSaindo(true);
+    await sair();
+    router.push("/lobby");
+  };
+  const vivos = mesa.seats.filter((s) => !s.saiu).length;
+
   return (
     <div ref={wrap} className="fixed inset-0 z-10 select-none overflow-hidden bg-[#120c08]" style={{ touchAction: "none" }}>
       <canvas ref={canvas} className="block h-full w-full" />
       <div className="pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between gap-3 p-3 sm:p-4">
         <div className="rounded-md bg-black/55 px-3 py-1.5 font-[family-name:var(--font-display)] text-sm text-[#f1dcb4] shadow-lg backdrop-blur-sm">
-          Sala {SALA_DEBUG} <span className="text-[#d9a441]">· modo de depuração 3D</span>
+          Sala {SALA_DEBUG} <span className="text-[#d9a441]">· mesa 3D · {vivos} na mesa</span>
         </div>
-        <Link
-          href="/lobby"
-          className="pointer-events-auto rounded-md border border-[#d9a441]/50 bg-black/55 px-3 py-1.5 font-[family-name:var(--font-display)] text-sm text-[#f1c86b] shadow-lg backdrop-blur-sm hover:bg-black/70"
+        <button
+          type="button"
+          disabled={saindo}
+          onClick={() => void sairDaMesa()}
+          className="pointer-events-auto rounded-md border border-[#d9a441]/50 bg-black/55 px-3 py-1.5 font-[family-name:var(--font-display)] text-sm text-[#f1c86b] shadow-lg backdrop-blur-sm hover:bg-black/70 disabled:opacity-60"
         >
           Sair
-        </Link>
+        </button>
       </div>
       {fase === "carregando" && !erro && (
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 text-[#f1dcb4]">
@@ -97,9 +128,9 @@ export function Sala3D({ name, avatar }: { name: string; avatar: Avatar }) {
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/80 p-6 text-center text-[#f1dcb4]">
           <p className="font-[family-name:var(--font-display)] text-lg">Não foi possível abrir a sala 3D.</p>
           <p className="max-w-md text-sm text-[#cbb89a]">{erro}</p>
-          <Link href="/lobby" className="text-[#d9a441] underline">
+          <button type="button" onClick={() => void sairDaMesa()} className="text-[#d9a441] underline">
             Voltar ao lobby
-          </Link>
+          </button>
         </div>
       )}
     </div>
