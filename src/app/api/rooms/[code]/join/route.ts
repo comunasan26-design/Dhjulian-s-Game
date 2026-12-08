@@ -1,11 +1,13 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { HttpError, handle, requireUser } from "@/lib/http";
-import { bumpVersion, loadRoom, payloadFor } from "@/lib/rooms";
+import { SALA_DEBUG } from "@/components/sala3d/codigo";
+import { bumpVersion, ensureDebugRoom, loadRoom, payloadFor } from "@/lib/rooms";
 
 export const POST = handle(async (_req: Request, ctx: { params: Promise<{ code: string }> }) => {
   const user = await requireUser();
   const { code } = await ctx.params;
+  if (code === SALA_DEBUG) await ensureDebugRoom(user.id);
   const room = await loadRoom(code);
   if (room.players.some((p) => p.userId === user.id)) {
     // Já é membro: reconexão

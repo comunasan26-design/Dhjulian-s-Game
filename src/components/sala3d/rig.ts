@@ -5,9 +5,12 @@
  *
  * - Pesos: cada vértice do modelo do editor pega os pesos dos vértices mais próximos da malha do rig (na qualidade
  *   baixa é a mesma malha; nas outras, a mais detalhada, a média dos 4 mais próximos).
- * - Clipes: cada animação de mocap veio com a cadeira num lugar e numa altura; aqui todas são postas no mesmo
- *   "assento": o meio do quadril (entre as juntas das coxas) na origem, na altura do fim de "sentar", virado para +z.
- *   Assim o `root` do personagem fica no ponto do assento, virado para a mesa, e qualquer clipe senta no mesmo lugar.
+ * - Clipes: cada animação de mocap veio num lugar, virada para um lado (e as de sentar, com a cadeira numa altura);
+ *   aqui todas ficam viradas para +z. As de sentar ("sentar", de pé até sentado, e "sentado") vão para o mesmo
+ *   "assento": o meio do quadril (entre as juntas das coxas) na origem, na altura do fim de "sentar". Assim o `root`
+ *   fica no ponto do assento e qualquer uma senta no mesmo lugar. As de pé ("andar", sem sair do lugar, e "parado")
+ *   ficam com o quadril em cima da origem e os pés no chão: o `root` vai onde a pessoa está.
+ * - Braço: `reach` leva a mão direita até um ponto (IK de dois ossos por cima do clipe), para pôr cartas na mesa.
  */
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
@@ -15,8 +18,15 @@ import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js
 import { heightCm, skinOf, type Avatar } from "@/lib/avatar";
 import { DollModel, loadDoll, type DollKind } from "../avatar/boneca";
 
-export const CLIPS = ["sentar", "sentado", "falar", "aplaudir", "joinha"] as const;
+export const CLIPS = ["andar", "parado", "sentar", "sentado"] as const;
 export type Clip = (typeof CLIPS)[number];
+
+/** velocidade do "andar" (metros por segundo, para 1,7 m de altura: medida pelo pé no chão) */
+export const WALK_SPEED = 0.75;
+/** onde "sentar" fica bom de começar (antes disso a pessoa só se ajeita em pé) */
+export const SIT_AT = 1;
+/** em que parte de "sentar" o quadril desce para o assento (fração do clipe): para subir em cadeiras mais altas */
+export const SIT_DOWN: [number, number] = [0.34, 0.68];
 
 interface Rig {
   scene: THREE.Group;
@@ -29,6 +39,8 @@ interface Rig {
   center: THREE.Vector2;
   /** altura do quadril sentado (fim de "sentar"), em metros, para 1,7 m de altura */
   seatY: number;
+  /** onde o quadril está em SIT_AT de "sentar" (x de lado, z para a frente), em relação ao assento */
+  sitFrom: THREE.Vector2;
 }
 
 export const dollKind = (a: Avatar): DollKind => (a.female ? (skinOf(a) === 1 ? "n" : "f") : "m");
@@ -46,7 +58,10 @@ export function loadRig(kind: DollKind): Promise<Rig> {
 
 const V = () => new THREE.Vector3();
 
-/** meio do quadril e direção das coxas (para onde a pessoa está virada) num instante do clipe */
+/**
+ * meio do quadril e para onde a pessoa está virada num instante do clipe: sentada, pela direção das coxas; em pé,
+ * pela linha entre as juntas das coxas
+ */
 function pose(scene: THREE.Object3D, mixer: THREE.AnimationMixer, clip: THREE.AnimationClip, t: number) {
   const a = mixer.clipAction(clip);
   a.reset().play();
@@ -54,10 +69,25 @@ function pose(scene: THREE.Object3D, mixer: THREE.AnimationMixer, clip: THREE.An
   mixer.update(0);
   scene.updateMatrixWorld(true);
   const w = (n: string) => scene.getObjectByName(n)!.getWorldPosition(V());
-  const hip = w("LeftUpLeg").add(w("RightUpLeg")).multiplyScalar(0.5);
+  const l = w("LeftUpLeg"), r = w("RightUpLeg");
+  const hip = l.clone().add(r).multiplyScalar(0.5);
   const knee = w("LeftLeg").add(w("RightLeg")).multiplyScalar(0.5);
   a.stop();
-  return { hip, yaw: Math.atan2(knee.x - hip.x, knee.z - hip.z) };
+  return { hip, yaw: Math.atan2(knee.x - hip.x, knee.z - hip.z), pelvis: Math.atan2(l.x - r.x, l.z - r.z) - Math.PI / 2 };
+}
+
+/** em pé: o quadril no meio do clipe e a direção média da bacia */
+function standing(scene: THREE.Object3D, mixer: THREE.AnimationMixer, clip: THREE.AnimationClip) {
+  const hip = V();
+  let sx = 0, sy = 0;
+  const N = 40;
+  for (let i = 0; i < N; i++) {
+    const p = pose(scene, mixer, clip, (clip.duration * i) / N);
+    hip.add(p.hip);
+    sx += Math.cos(p.pelvis);
+    sy += Math.sin(p.pelvis);
+  }
+  return { hip: hip.multiplyScalar(1 / N), yaw: Math.atan2(sy, sx) };
 }
 
 function prepRig(g: { scene: THREE.Group; animations: THREE.AnimationClip[] }): Rig {
@@ -98,12 +128,13 @@ function prepRig(g: { scene: THREE.Group; animations: THREE.AnimationClip[] }): 
     const src = byName.get(name);
     if (!src) continue;
     const c = src.clone();
-    const ref = name === "sentar" ? end : pose(scene, mixer, c, 0);
-    // gira em volta do quadril para virar para +z e leva o quadril para a origem, na altura do fim de "sentar"
+    const emPe = name === "andar" || name === "parado";
+    const ref = name === "sentar" ? end : emPe ? standing(scene, mixer, c) : pose(scene, mixer, c, 0);
+    // gira em volta do quadril para virar para +z e leva o quadril para a origem (sentado: na altura do fim de "sentar")
     const turn = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -ref.yaw);
     // (a mesma volta, vista no espaço da armação)
     const turnLocal = armQ.clone().invert().multiply(turn).multiply(armQ);
-    const lift = name === "sentar" ? 0 : end.hip.y - ref.hip.y;
+    const lift = name === "sentado" ? end.hip.y - ref.hip.y : 0;
     for (const tr of c.tracks) {
       if (!tr.name.startsWith("Hips.")) continue;
       const v = tr.values;
@@ -130,9 +161,11 @@ function prepRig(g: { scene: THREE.Group; animations: THREE.AnimationClip[] }): 
     }
     clips.set(name, c);
   }
+  // de onde "sentar" começa (já no assento)
+  const from = pose(scene, mixer, clips.get("sentar")!, SIT_AT).hip;
   mixer.stopAllAction();
   mixer.uncacheRoot(scene);
-  return { scene, clips, pos: Float32Array.from(pos), joints, weights, center, seatY: end.hip.y };
+  return { scene, clips, pos: Float32Array.from(pos), joints, weights, center, seatY: end.hip.y, sitFrom: new THREE.Vector2(from.x, from.z) };
 }
 
 /** pesos do rig para cada vértice (posições do editor, já levadas para o espaço do rig) */
@@ -193,7 +226,14 @@ function transfer(rig: Rig, rest: ArrayLike<number>, d: THREE.Vector3): { index:
 /** pesos já calculados por modelo/qualidade/peça (todas as cópias dividem a mesma malha) */
 const skins = new Map<string, { index: Uint16Array; weight: Float32Array }>();
 
-/** Um personagem com esqueleto: `root` vai no ponto do assento, virado (+z) para a mesa. */
+const IK_A = V(), IK_B = V(), IK_C = V(), IK_T = V(), IK_X = V(), IK_Y = V();
+const IK_Q = new THREE.Quaternion(), IK_R = new THREE.Quaternion();
+const angle = (u: THREE.Vector3, v: THREE.Vector3) => Math.acos(THREE.MathUtils.clamp(u.dot(v) / (u.length() * v.length() || 1), -1, 1));
+
+/**
+ * Um personagem com esqueleto: sentado, `root` vai no ponto do assento, virado (+z) para a mesa; em pé, onde a
+ * pessoa está (os pés no chão quando y = 0).
+ */
 export class Personagem {
   readonly root = new THREE.Group();
   readonly body = new THREE.Group();
@@ -201,6 +241,11 @@ export class Personagem {
   readonly scale: number;
   /** altura (metros, no mundo) do meio do quadril sentado: o assento da cadeira fica um pouco abaixo */
   readonly seatY: number;
+  /** onde o quadril está quando "sentar" começa (SIT_AT), em relação ao assento: x de lado, z para a frente (metros) */
+  readonly sitFrom: THREE.Vector2;
+  /** braço direito (ombro, cotovelo, mão) e para onde a mão vai (com quanto de peso) */
+  private arm: THREE.Object3D[];
+  private ik: { target: THREE.Vector3; w: number } | null = null;
   private actions = new Map<Clip, THREE.AnimationAction>();
   private current: THREE.AnimationAction | null = null;
   private bones: THREE.Object3D;
@@ -266,6 +311,8 @@ export class Personagem {
 
     this.scale = heightCm(avatar) / 100 / doll.bodyHeight;
     this.seatY = rig.seatY * this.scale;
+    this.sitFrom = rig.sitFrom.clone().multiplyScalar(this.scale);
+    this.arm = ["RightArm", "RightForeArm", "RightHand"].map((n) => rigScene.getObjectByName(n)!);
     this.body.add(rigScene);
     this.body.scale.setScalar(this.scale);
     this.root.add(this.body);
@@ -331,8 +378,59 @@ export class Personagem {
     return (this.bones.getObjectByName(name) ?? this.root).getWorldPosition(out);
   }
 
+  /** leva a mão direita até `target` (no mundo), com peso `w` de 0 (o clipe) a 1; null solta */
+  reach(target: THREE.Vector3 | null, w = 1) {
+    if (!target || w <= 0) this.ik = null;
+    else if (this.ik) {
+      this.ik.target.copy(target);
+      this.ik.w = w;
+    } else this.ik = { target: target.clone(), w };
+  }
+
+  /** posição da mão direita (no mundo) */
+  hand(out = V()) {
+    return this.arm[2].getWorldPosition(out);
+  }
+
   update(dt: number) {
     this.mixer.update(dt);
+    if (this.ik) this.solveArm(this.ik.target, Math.min(1, this.ik.w));
+  }
+
+  /** IK de dois ossos (ombro e cotovelo), por cima da pose do clipe */
+  private solveArm(target: THREE.Vector3, w: number) {
+    const [A, B, C] = this.arm;
+    this.root.updateMatrixWorld(true);
+    const a = A.getWorldPosition(IK_A), b = B.getWorldPosition(IK_B), c = C.getWorldPosition(IK_C);
+    const qa0 = A.quaternion.clone(), qb0 = B.quaternion.clone();
+    const lab = a.distanceTo(b), lcb = b.distanceTo(c);
+    const t = IK_T.copy(target);
+    const lat = THREE.MathUtils.clamp(a.distanceTo(t), 0.01, lab + lcb - 0.001);
+    const ac = IK_X.subVectors(c, a), ab = IK_Y.subVectors(b, a);
+    const acAb0 = angle(ac, ab);
+    const baBc0 = angle(a.clone().sub(b), c.clone().sub(b));
+    const acAb1 = Math.acos(THREE.MathUtils.clamp((lcb * lcb - lab * lab - lat * lat) / (-2 * lab * lat), -1, 1));
+    const baBc1 = Math.acos(THREE.MathUtils.clamp((lat * lat - lab * lab - lcb * lcb) / (-2 * lab * lcb), -1, 1));
+    // plano do braço (o cotovelo dobra nele); esticado, para baixo
+    const axis0 = ac.clone().cross(ab);
+    if (axis0.lengthSq() < 1e-10) axis0.crossVectors(ac, new THREE.Vector3(0, -1, 0));
+    axis0.normalize();
+    const turn = (bone: THREE.Object3D, axisW: THREE.Vector3, ang: number) => {
+      bone.getWorldQuaternion(IK_Q).invert();
+      bone.quaternion.multiply(IK_R.setFromAxisAngle(axisW.clone().applyQuaternion(IK_Q).normalize(), ang));
+    };
+    turn(A, axis0, acAb1 - acAb0);
+    turn(B, axis0, baBc1 - baBc0);
+    this.root.updateMatrixWorld(true);
+    // e gira o ombro para a mão apontar para o alvo
+    const c1 = C.getWorldPosition(V()).sub(a), at = t.clone().sub(a);
+    const axis1 = c1.clone().cross(at);
+    if (axis1.lengthSq() > 1e-10) turn(A, axis1.normalize(), angle(c1, at));
+    if (w < 1) {
+      A.quaternion.copy(qa0.slerp(A.quaternion, w));
+      B.quaternion.copy(qb0.slerp(B.quaternion, w));
+    }
+    this.root.updateMatrixWorld(true);
   }
 
   dispose() {

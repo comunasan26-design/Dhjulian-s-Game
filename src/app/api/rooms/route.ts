@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { HttpError, handle, readJson, requireUser } from "@/lib/http";
+import { SALA_DEBUG } from "@/components/sala3d/codigo";
 import { MAX_PLAYERS, MIN_PLAYERS, ONLINE_WINDOW_MS, makeCode } from "@/lib/rooms";
 
 export const dynamic = "force-dynamic";
@@ -11,7 +12,8 @@ export const GET = handle(async () => {
   const now = Date.now();
   const [open, mine] = await Promise.all([
     db().room.findMany({
-      where: { status: "LOBBY", ranked: false },
+      // (a sala de depuração 3D só se acha pelo código)
+      where: { status: "LOBBY", ranked: false, code: { not: SALA_DEBUG } },
       orderBy: { updatedAt: "desc" },
       take: 50,
       include: { players: { select: { userId: true, lastSeenAt: true } }, host: { select: { username: true } } },

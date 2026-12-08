@@ -185,28 +185,38 @@ texturas para JPEG de 512 px, ajusta escala e orientação e grava `public/taver
 
 ## Sala de depuração 3D (código 00000)
 
-Escrevendo **00000** na carta do lobby (ou abrindo `/sala/00000`) entra-se numa sala de testes do jogo em 3D, só com
-você e cinco bots, sem servidor de jogo (o alfabeto dos códigos de sala não tem "0", então nunca colide com uma sala
-de verdade). Arquivos em `src/components/sala3d/`.
+Escrevendo **00000** na carta do lobby (ou abrindo `/sala/00000`) entra-se numa sala de testes do jogo em 3D. Ela usa
+o sistema de salas de verdade (o alfabeto dos códigos não tem "0", então nunca colide com uma sala comum): quem chega
+primeiro é o anfitrião, os outros entram com o mesmo código antes de começar, e o anfitrião escolhe de 2 a 9 lugares
+e chama bots, como numa mesa comum. A sala não aparece na lista de mesas abertas; quem sumiu há mais de 30 s sai dela
+quando outra pessoa chega, e uma partida que ficou sem ninguém volta para a sala de espera. Arquivos em
+`src/components/sala3d/` (a cena), `src/game/mesa3d.ts` (o estado da mesa e os bots, no servidor) e a rota
+`/api/rooms/[code]/mesa3d` (jogar, pegar de volta, comprar).
 
-- **Mesa e cadeira**: geradas no Meshy (multi-imagem → 3D) a partir das folhas de referência em `scripts/sala3d/`.
-- **Personagens** (`rig.ts`): o seu personagem do perfil e bots com aparência sorteada. O esqueleto e as animações
-  vêm do rigging do Meshy feito sobre os modelos do editor (boneca, boneco e Noite de gala); no jogo os pesos do
-  esqueleto são passados para o modelo do editor, que continua com as escolhas do jogador (altura, cabelo, olhos,
-  corpo). As animações (andar até a cadeira e sentar, sentado, conversar, aplaudir, joinha) são alinhadas no mesmo
-  assento e a cadeira escala com a altura de cada um.
-- **Entrada** (`cena.ts`): a câmera gira em volta da mesa enquanto cada um vai até a sua cadeira (puxada para trás),
-  senta e puxa a cadeira para perto da mesa ("Pular" adianta). Depois a câmera vai para os seus olhos.
+- **Mesa, cadeira e livro**: gerados no Meshy (multi-imagem → 3D) a partir das folhas de referência em
+  `scripts/sala3d/`.
+- **Tamanho**: a mesa, as cadeiras e a sala ficam na medida do jogador mais alto. Quem é mais baixo ganha uma pilha de
+  livros em cima da cadeira, para ficar na mesma altura em relação à mesa (proporcional ao tamanho), e sobe nela ao
+  sentar.
+- **Personagens** (`rig.ts`): todos com o personagem do perfil (os bots com aparência sorteada no servidor, igual para
+  todos), na qualidade escolhida por quem está vendo. O esqueleto e as animações (andar, parado, de pé até sentado,
+  sentado) vêm do rigging do Meshy feito sobre os modelos do editor; no jogo os pesos do esqueleto são passados para o
+  modelo do editor, que continua com as escolhas do jogador (altura, cabelo, olhos, corpo).
+- **Entrada** (`cena.ts`): cada um começa em pé longe da sua cadeira (puxada para trás), anda pelo vão entre a sua
+  cadeira e a da esquerda (cada vão é de uma pessoa só) até a frente dela, vira para a mesa e senta; a cadeira desliza
+  para perto da mesa. Ninguém atravessa a mesa, as cadeiras ou os outros. A câmera gira em volta da mesa e depois vai
+  para os seus olhos ("Pular" adianta; quem volta para a sala depois de 30 s já encontra todos sentados).
 - **Cartas** (`cartas.ts`): caixas finas com a frente desenhada num canvas (moldura de metal, arte, textos) e o verso
-  do baralho. As cartas da mão ficam em leque embaixo da tela; arraste uma até a mesa (ela cai onde você soltar, por
-  cima do que estiver embaixo) ou toque nela para jogar na sua frente. Toque num monte para comprar e numa carta da
-  mesa para pegá-la de volta; arrastar fora das cartas olha em volta. Os bots às vezes conversam e reagem às suas
-  jogadas.
+  do baralho. As cartas da mão ficam em leque embaixo da tela (desenhadas por cima de tudo); arraste uma até a mesa
+  (ela cai onde você soltar, por cima do que estiver embaixo) ou toque nela para jogar num lugar livre na sua frente.
+  Toque num monte para comprar e numa carta da mesa para pegá-la de volta; arrastar fora das cartas olha em volta.
+  Tudo vai para o servidor e os outros veem; quando outra pessoa (ou um bot) joga, o braço dela leva a carta até a
+  mesa (IK de dois ossos por cima da animação). Os bots só põem cartas na mesa, sem gestos aleatórios.
 
 Para gerar os modelos de novo (créditos do Meshy: ≈ 30 por móvel; por personagem, 5 do rigging + 3 por animação):
 
 ```bash
-MESHY_API_KEY=... npx tsx scripts/sala3d.mts gerar mesa cadeira
+MESHY_API_KEY=... npx tsx scripts/sala3d.mts gerar mesa cadeira livro
 ```
 
 ```bash
@@ -217,8 +227,8 @@ MESHY_API_KEY=... npx tsx scripts/sala3d.mts rig f m n
 npx tsx scripts/sala3d.mts preparar
 ```
 
-Os arquivos brutos ficam em `.meshy/sala3d/` (fora do git); `preparar` grava `public/sala3d/` (mesa, cadeira e, de
-cada personagem, só a malha com o esqueleto e as animações).
+Os arquivos brutos ficam em `.meshy/sala3d/` (fora do git); `preparar` grava `public/sala3d/` (mesa, cadeira, livro
+e, de cada personagem, só a malha com o esqueleto e as animações).
 
 ## Carregamento das páginas
 

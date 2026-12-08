@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { engine } from "@/lib/audio/sound";
 import { skillName } from "../SkillSelect";
+import { SALA_DEBUG } from "../sala3d/codigo";
 import { Icon, PosterEmblem, TavernDefs, Torn, WoodBrassDefs } from "../tavern/Art";
 import { hashSeed } from "../tavern/art";
 import { Dust } from "../tavern/Dust";
@@ -54,6 +55,8 @@ export function WaitingRoom({
   const host = room.players.find((p) => p.id === room.hostId)?.username ?? "";
   const taken = room.players.length + room.bots;
   const full = taken >= room.maxPlayers;
+  // sala de depuração 3D: o anfitrião escolhe quantos lugares (2 a 9); os bots só põem cartas na mesa
+  const debug = room.code === SALA_DEBUG;
   const link = `${window.location.origin}/sala/${room.code}`;
   // mesmas medidas do cartaz de criar mesa, para continuar no mesmo lugar
   const W = 480, H = 800;
@@ -79,7 +82,7 @@ export function WaitingRoom({
               <i className="tv-paste" />
               <Torn amp={3} seed={77} className="tv-bill tv-poster">
                 <div className="ink">
-                  <div className="kick">{room.botSkill >= 25 ? "Desafio" : "Procuram-se"}</div>
+                  <div className="kick">{debug ? "Mesa 3D" : room.botSkill >= 25 ? "Desafio" : "Procuram-se"}</div>
                   <div className="rule" />
                   <div className="emb">
                     <PosterEmblem kind={hashSeed(room.code)} />
@@ -89,17 +92,33 @@ export function WaitingRoom({
                 <div className="by">mesa de {host}</div>
                 <div className="row">
                   <span>Lugares</span>
-                  <span className="val">
-                    {taken} de {room.maxPlayers}
-                  </span>
+                  {debug && isHost ? (
+                    <span className="tv-step">
+                      <button type="button" className="tv-brass" disabled={busy || room.maxPlayers <= Math.max(2, taken)} onClick={() => void roomCall("bots", { seats: room.maxPlayers - 1 })} aria-label="Menos lugares">
+                        −
+                      </button>
+                      <span className="val">
+                        {taken} de {room.maxPlayers}
+                      </span>
+                      <button type="button" className="tv-brass" disabled={busy || room.maxPlayers >= 9} onClick={() => void roomCall("bots", { seats: room.maxPlayers + 1 })} aria-label="Mais lugares">
+                        +
+                      </button>
+                    </span>
+                  ) : (
+                    <span className="val">
+                      {taken} de {room.maxPlayers}
+                    </span>
+                  )}
                 </div>
-                <div className="row">
-                  <span>Bots</span>
-                  <span className="val">
-                    nv. {room.botSkill} · {skillName(room.botSkill)}
-                  </span>
-                </div>
-                {isHost && (
+                {!debug && (
+                  <div className="row">
+                    <span>Bots</span>
+                    <span className="val">
+                      nv. {room.botSkill} · {skillName(room.botSkill)}
+                    </span>
+                  </div>
+                )}
+                {isHost && !debug && (
                   <input
                     type="range"
                     className="tv-range"
