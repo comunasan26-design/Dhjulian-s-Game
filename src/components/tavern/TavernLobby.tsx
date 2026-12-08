@@ -289,7 +289,7 @@ export function TavernLobby({ username }: { username: string }) {
             </>
           )}
           {tab === "mesas" && <WallGrid {...wall} />}
-          {tab === "herois" && <HeroesScroll rows={leaders} me={me} username={username} limit={10} />}
+          {tab === "herois" && <HeroesScroll rows={leaders} me={me} username={username} limit={10} mobile />}
         </div>
       </main>
       <nav className="tv-nav tv-leather" aria-label="Seções do lobby" hidden={!!dialog || throwing}>

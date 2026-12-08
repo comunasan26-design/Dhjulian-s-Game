@@ -101,6 +101,32 @@ voltar para um banco externo (PostgreSQL).
   começo do pescoço, médio até os ombros, longo até o meio das costas e grande até o quadril (medidos a partir dos
   olhos, proporcionais ao corpo).
 
+## Selo e pergaminho 3D do lobby
+
+O selo de cera da ranqueada, o sinete e os rolos do pergaminho do Salão dos Heróis são modelos 3D gerados no
+[Meshy](https://www.meshy.ai) e desenhados com three.js num canvas por cima da mesa, com a mesma perspectiva do CSS
+(`src/components/tavern/mesa3d.ts`).
+
+- **Selo** (`selo3d.ts`): o sinete desce no hover; ao clicar ele carimba e as espadas cruzadas com o texto em anel
+  aparecem afundadas na cera no instante do impacto.
+- **Pergaminho** (`rolo3d.ts`): o papel é uma malha que se enrola no rolo de baixo. Clicar fecha e abre o pergaminho,
+  com o rolo girando pela mesa, e a escolha fica salva no navegador. O ranking é desenhado numa textura (fonte gótica e
+  moedas de posição).
+- Sem WebGL, ficam os desenhos 2D de antes.
+
+Para gerar os modelos de novo (cada modelo gasta créditos do Meshy):
+
+```bash
+MESHY_API_KEY=... npx tsx scripts/meshy.mts --saida .meshy
+```
+
+```bash
+npx tsx scripts/lobby3d.mts .meshy
+```
+
+O primeiro script cria cada modelo (prévia e textura PBR) e baixa os `.glb` para `.meshy/`. O segundo reduz as
+texturas para JPEG de 512 px, ajusta escala e orientação e grava `public/tavern/3d/{selo,sinete,rolo}.glb`.
+
 ## Carregamento das páginas
 
 Um véu escuro (`src/components/PageVeil.tsx`) cobre a tela no primeiro carregamento e em cada troca de página
