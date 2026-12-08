@@ -1,15 +1,17 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import { engine } from "@/lib/audio/sound";
 import { PLACEMENT_GAMES } from "@/lib/rating";
 import type { LeaderRow } from "../ranked/Leaderboard";
 import { AnimImg } from "./AnimImg";
-import { CardBack, Coin, Die, Icon, PosterEmblem, ScrollKnob, Sinete, Torn, WaxSeal } from "./Art";
+import { CardBack, Coin, coinName, Die, Icon, PosterEmblem, ScrollKnob, Sinete, Torn, WaxSeal } from "./Art";
 import { hashSeed, metalForRank } from "./art";
-import { baked } from "./baked";
+import { baked, COINS } from "./baked";
+import type { Rolo3D, HeroRow } from "./rolo3d";
+import type { Selo3D } from "./selo3d";
 import { FILL_MS, useHot, useSoundOn, useThrottledSfx, type Me, type RoomRow, type useRankedQueue } from "./hooks";
 
 type Ranked = ReturnType<typeof useRankedQueue>;
@@ -477,9 +479,65 @@ export function RankedSheet({ me, rq, mobile = false }: { me: Me | null; rq: Ran
   };
   const marked = fresh || rq.searching || rq.matched;
   const hover = near && !marked && !stamping;
+  // selo e sinete em 3D (modelos do Meshy); sem WebGL fica o desenho 2D
+  const [canvas, setCanvas] = useState<HTMLCanvasElement | null>(null);
+  const selo = useRef<Selo3D | null>(null);
+  const [s3d, setS3d] = useState(false);
+  const [cpos, setCpos] = useState<{ left: number; top: number } | null>(null);
+  useEffect(() => {
+    measure();
+    const f = () => measure();
+    window.addEventListener("resize", f);
+    void document.fonts?.ready.then(f);
+    return () => window.removeEventListener("resize", f);
+  }, [me?.rating, me?.games, me?.rank, rq.searching]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!canvas) return;
+    let dead = false;
+    let made: Selo3D | null = null;
+    void import("./selo3d")
+      .then(async ({ Selo3D }) => {
+        if (dead) return;
+        made = new Selo3D(canvas);
+        await made.load(getComputedStyle(canvas).getPropertyValue("--tv-cinzel") || "serif");
+        if (dead) return;
+        selo.current = made;
+        setS3d(true);
+      })
+      .catch((e) => console.warn("selo 3D indisponível:", e));
+    return () => {
+      dead = true;
+      made?.dispose();
+      selo.current = null;
+      setS3d(false);
+    };
+  }, [canvas]);
+  useEffect(() => {
+    const s = selo.current;
+    if (!s3d || !s || !pt) return;
+    if (pt.layer) {
+      const r = s.at(pt.x, pt.y, 142);
+      setCpos({ left: r.x, top: r.y });
+    } else {
+      // celular: o mesmo selo do computador, num ponto qualquer da mesa, desenhado menor
+      const VX = 1100, VY = 560, k = 118 / 142;
+      const r = s.at(VX, VY, 142, k);
+      setCpos({ left: pt.x - (VX - r.x) * k, top: pt.y - (VY - r.y) * k });
+    }
+  }, [s3d, pt]);
+  const first = useRef(true);
+  useEffect(() => {
+    if (!s3d) return;
+    selo.current?.mark(marked, first.current);
+    first.current = false;
+  }, [s3d, marked]);
+  useEffect(() => {
+    if (s3d) selo.current?.hover(hover && !rq.matched);
+  }, [s3d, hover, rq.matched]);
   const stamp = () => {
     if (stamping || rq.searching || rq.matched) return;
     measure();
+    selo.current?.press(() => undefined);
     setStamping(true);
     let started: Promise<unknown> = Promise.resolve();
     setTimeout(() => {
@@ -499,6 +557,12 @@ export function RankedSheet({ me, rq, mobile = false }: { me: Me | null; rq: Ran
         <Sinete />
       </span>
     </span>
+  );
+  const layer3d = (p: { x: number; y: number }) => (
+    <>
+      {!s3d && sinete(p)}
+      <canvas ref={setCanvas} className="tv-3d" style={cpos ? { left: cpos.left, top: cpos.top } : { visibility: "hidden" }} aria-hidden />
+    </>
   );
   const prov = !!me && me.games < PLACEMENT_GAMES;
   const sec = Math.floor(rq.elapsed / 1000);
@@ -547,7 +611,7 @@ export function RankedSheet({ me, rq, mobile = false }: { me: Me | null; rq: Ran
           <button
             type="button"
             ref={sealRef}
-            className={`seal-btn ${marked ? "marked" : ""} ${stamping ? "stamping" : ""} ${hover ? "hover" : ""}`}
+            className={`seal-btn ${marked ? "marked" : ""} ${stamping ? "stamping" : ""} ${hover ? "hover" : ""} ${s3d ? "is3d" : ""}`}
             onClick={stamp}
             onPointerEnter={(e) => {
               if (e.pointerType !== "mouse") return;
@@ -606,18 +670,183 @@ export function RankedSheet({ me, rq, mobile = false }: { me: Me | null; rq: Ran
           )}
         </div>
       </Torn>
-      {pt && (pt.layer ? createPortal(sinete(pt), pt.layer) : sinete(pt))}
+      {pt && (pt.layer ? createPortal(layer3d(pt), pt.layer) : layer3d(pt))}
     </div>
   );
 }
 
-/** Pergaminho do Salão dos Heróis (ranking com moedas de posição). */
-export function HeroesScroll({ rows, me, username, limit }: { rows: LeaderRow[] | null; me: Me | null; username: string; limit: number }) {
+const SCROLL_KEY = "tv-herois-aberto";
+const noSub = () => () => {};
+/** o jogador deixou o pergaminho fechado da última vez? */
+function scrollWasOpen() {
+  try {
+    return localStorage.getItem(SCROLL_KEY) !== "0";
+  } catch {
+    return true;
+  }
+}
+
+/** dá para desenhar em WebGL aqui? (sem isso o lobby fica com os desenhos 2D) */
+function hasWebgl() {
+  try {
+    const c = document.createElement("canvas");
+    return !!(c.getContext("webgl2") || c.getContext("webgl"));
+  } catch {
+    return false;
+  }
+}
+/** computador: centro do rolo de cima no plano da mesa (px, py) e giro em graus, como o .tv-scroll do CSS */
+const DESK_TOP: [number, number, number] = [1692, 36, 3];
+
+/**
+ * Pergaminho do Salão dos Heróis (ranking com moedas de posição). Em 3D (rolos do Meshy), abre e fecha ao clicar:
+ * o rolo de baixo rola pela mesa enrolando o papel. Sem WebGL fica o desenho 2D, sempre aberto.
+ */
+export function HeroesScroll({ rows, me, username, limit, mobile = false }: { rows: LeaderRow[] | null; me: Me | null; username: string; limit: number; mobile?: boolean }) {
   const top = rows?.slice(0, limit) ?? [];
   const meIn = top.some((r) => r.username === username);
   const extra = !meIn && me?.rank ? me : null;
+  const secRef = useRef<HTMLElement>(null);
+  const [canvas, setCanvas] = useState<HTMLCanvasElement | null>(null);
+  const [stage, setStage] = useState<HTMLElement | null>(null);
+  const rolo = useRef<Rolo3D | null>(null);
+  const [r3d, setR3d] = useState<"off" | "loading" | "on" | "failed">("off");
+  const [picked, setOpen] = useState<boolean | null>(null);
+  const open = useSyncExternalStore(noSub, () => picked ?? scrollWasOpen(), () => picked ?? true);
+  const [box, setBox] = useState<{ left: number; top: number; h: number } | null>(null);
+  const sfx = useThrottledSfx(400);
+  useEffect(() => {
+    // computador: o canvas vai para o palco (fora da mesa inclinada), como o sinete
+    setStage(mobile ? null : (secRef.current?.closest<HTMLElement>(".tv-stage") ?? null));
+    if (hasWebgl()) setR3d("loading");
+  }, [mobile]);
+  const openRef = useRef(open);
+  useLayoutEffect(() => {
+    openRef.current = open;
+  }, [open]);
+
+  /** posiciona o canvas (o celular usa um tampo mais de frente e escala para a largura da coluna) */
+  const layout = useCallback(() => {
+    const r = rolo.current, sec = secRef.current;
+    if (!r || !sec) return;
+    const t = r.tampo;
+    if (!mobile) {
+      const [px, py, rot] = DESK_TOP;
+      r.placeTop(px, py, rot);
+      const rect = t.box(px - 300, py - 40, px + 300, py + r.uMax + 46, 70, 6);
+      r.setRect(rect, 1, t.local(px, py + r.uMax / 2), 430);
+      setBox({ left: rect.x, top: rect.y, h: rect.h });
+    } else {
+      const px = 1200, py = 330;
+      r.placeTop(px, py, 0);
+      const rect = t.box(px - 286, py - 36, px + 286, py + r.uMax + 40, 60, 2);
+      const k = sec.clientWidth / rect.w;
+      r.setRect(rect, k, t.local(px, py + r.uMax / 2), 520);
+      setBox({ left: 0, top: 0, h: rect.h * k });
+    }
+  }, [mobile]);
+
+  useEffect(() => {
+    if (!canvas) return;
+    let dead = false;
+    let made: Rolo3D | null = null;
+    void Promise.all([import("./rolo3d"), import("./mesa3d")])
+      .then(async ([{ Rolo3D }, { Tampo, DEG }]) => {
+        if (dead) return;
+        // espaço do título e das linhas (o "você" pode vir a mais)
+        const { L, open: o } = Rolo3D.sizes(64 + (limit + 1) * 60 + 10);
+        made = new Rolo3D(canvas, new Tampo((mobile ? 24 : 40) * DEG), L, o);
+        await made.load();
+        if (dead) return;
+        made.setOpen(openRef.current, true);
+        rolo.current = made;
+        layout();
+        setR3d("on");
+      })
+      .catch((e) => {
+        console.warn("pergaminho 3D indisponível:", e);
+        setR3d("failed");
+      });
+    return () => {
+      dead = true;
+      made?.dispose();
+      rolo.current = null;
+    };
+  }, [canvas, limit, mobile, layout]);
+  useEffect(() => {
+    if (r3d !== "on") return;
+    window.addEventListener("resize", layout);
+    // no celular a largura da coluna muda quando a seção vira 3D (perde a margem lateral)
+    const sec = secRef.current;
+    let w = sec?.clientWidth ?? 0;
+    const ro = mobile && sec && typeof ResizeObserver !== "undefined"
+      ? new ResizeObserver(() => {
+          if (sec.clientWidth === w) return;
+          w = sec.clientWidth;
+          layout();
+        })
+      : null;
+    if (ro && sec) ro.observe(sec);
+    return () => {
+      window.removeEventListener("resize", layout);
+      ro?.disconnect();
+    };
+  }, [r3d, layout, mobile]);
+
+  // texto do papel: refeito quando o ranking muda
+  const [painted, setPainted] = useState(false);
+  const rowsKey = JSON.stringify([rows === null ? null : top.map((r) => [r.rank, r.username, r.rating, r.games]), extra && [extra.rank, extra.rating, extra.games], username]);
+  useEffect(() => {
+    const r = rolo.current;
+    if (r3d !== "on" || !r || !canvas) return;
+    let dead = false;
+    const list: HeroRow[] | null =
+      rows === null
+        ? null
+        : [
+            ...top.map((x) => ({ rank: x.rank, username: x.username, rating: x.rating, provisional: x.games < PLACEMENT_GAMES, me: x.username === username })),
+            ...(extra?.rank ? [{ rank: extra.rank, username, label: "Você", rating: extra.rating, provisional: extra.games < PLACEMENT_GAMES, me: true }] : []),
+          ];
+    const cs = getComputedStyle(canvas);
+    void import("./rolo3d").then(({ paperTextures, Rolo3D }) =>
+      paperTextures(list, r.L, Rolo3D.contentTop(), { title: cs.getPropertyValue("--tv-fraktur") || "serif", text: cs.getPropertyValue("--tv-grenze") || "serif" }, (n) =>
+        n <= COINS ? baked(coinName(n, metalForRank(n))) : null,
+      ).then(([f, b]) => {
+        if (dead) return;
+        r.setPaper(f, b);
+        setPainted(true);
+      }),
+    );
+    return () => {
+      dead = true;
+    };
+  }, [r3d, rowsKey, canvas]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const toggle = () => {
+    const next = !open;
+    setOpen(next);
+    rolo.current?.setOpen(next);
+    sfx("paper");
+    try {
+      localStorage.setItem(SCROLL_KEY, next ? "1" : "0");
+    } catch {}
+  };
+  const on = r3d === "on" && painted;
+  const cv = (
+    <canvas
+      ref={setCanvas}
+      className="tv-3d tv-roll3d"
+      style={box && on ? { left: box.left, top: box.top } : { left: box?.left ?? 0, top: box?.top ?? 0, visibility: "hidden" }}
+      aria-hidden
+    />
+  );
   return (
-    <section className="tv-scroll" aria-label="Salão dos Heróis">
+    <section
+      ref={secRef}
+      className={`tv-scroll ${on ? "is3d" : ""} ${on && !open ? "closed" : ""}`}
+      aria-label="Salão dos Heróis"
+      style={mobile && on && box ? { height: box.h } : undefined}
+    >
       <div className="tv-roll top">
         <i className="lap" style={{ top: 31 }} />
         <ScrollKnob side="l" />
@@ -672,6 +901,12 @@ export function HeroesScroll({ rows, me, username, limit }: { rows: LeaderRow[] 
         <ScrollKnob side="l" />
         <ScrollKnob side="r" />
       </div>
+      {on && (
+        <button type="button" className="tv-scroll-tog" onClick={toggle} aria-expanded={open} title={open ? "Enrolar o pergaminho" : "Abrir o Salão dos Heróis"}>
+          <span className="tv-sr">{open ? "Enrolar o Salão dos Heróis" : "Abrir o Salão dos Heróis"}</span>
+        </button>
+      )}
+      {(r3d === "loading" || r3d === "on") && (stage ? createPortal(cv, stage) : cv)}
     </section>
   );
 }
