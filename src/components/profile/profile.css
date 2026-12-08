@@ -758,6 +758,17 @@
   height: 18px;
   fill: currentColor;
 }
+/* a carta do botão "Código": o envelope em traço, o selo cheio */
+.tv-pf .pf-cc-link svg.pf-cc-letter {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linejoin: round;
+}
+.tv-pf .pf-cc-link svg.pf-cc-letter circle {
+  fill: currentColor;
+  stroke: none;
+}
 .tv-pf .pf-cc-save {
   height: 48px;
   padding: 0 34px;

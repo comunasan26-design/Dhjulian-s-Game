@@ -1,5 +1,5 @@
 /**
- * Personagem do jogador (editor de personagem do perfil). Guardado no banco como 16 bytes:
+ * Personagem do jogador (editor de personagem do perfil). Guardado no banco como 17 bytes:
  *
  *   0  versão (1)
  *   1  sexo           0 = masculino (padrão), 1 = feminino
@@ -15,6 +15,8 @@
  *   13 cintura        0..255 (feminino)
  *   14 coxas          0..255 (feminino)
  *   15 qualidade      0 baixa (padrão), 1 média, 2 alta — do modelo 3D (perfis antigos têm 15 bytes)
+ *   16 visual         0 o normal (padrão), 1 Noite de gala (feminino, liberado por código; perfis antigos têm 15 ou
+ *                     16 bytes)
  */
 export interface Avatar {
   female: boolean;
@@ -30,11 +32,13 @@ export interface Avatar {
   waist: number;
   thigh: number;
   quality: number;
+  /** visual especial (SKINS), liberado por código; só vale no personagem do sexo dele */
+  skin: number;
 }
 
 export const AVATAR_VERSION = 1;
-export const AVATAR_BYTES = 16;
-/** os perfis gravados antes da qualidade têm só os 15 primeiros bytes */
+export const AVATAR_BYTES = 17;
+/** os perfis gravados antes da qualidade têm só os 15 primeiros bytes; os de antes do visual, 16 */
 const AVATAR_BYTES_V1 = 15;
 export const HEIGHT_MIN = 60;
 export const HEIGHT_MAX = 310;
@@ -53,6 +57,7 @@ export const AVATAR_DEFAULT: Avatar = {
   waist: 128,
   thigh: 128,
   quality: 0,
+  skin: 0,
 };
 
 export const HAIR_COLORS = ["Loiro", "Castanho", "Preto", "Ruivo"] as const;
@@ -61,6 +66,17 @@ export const HAIR_LENGTHS = ["Curto", "Médio", "Longo", "Grande"] as const;
 /** qualidade do modelo 3D (o mesmo modelo com mais ou menos triângulos e texturas maiores ou menores) */
 export const QUALITIES = ["Baixa", "Média", "Alta"] as const;
 const QUALITY_MAX = QUALITIES.length - 1;
+/**
+ * visuais: o normal e os liberados por código (female: de que sexo é o modelo dele; hairLength: se o tamanho do cabelo
+ * muda nele)
+ */
+export const SKINS: readonly { name: string; female: boolean | null; hairLength: boolean }[] = [
+  { name: "Normal", female: null, hairLength: true },
+  { name: "Noite de gala", female: true, hairLength: false },
+];
+const SKIN_MAX = SKINS.length - 1;
+/** o visual que vale para estas escolhas (0 se ele é do outro sexo) */
+export const skinOf = (a: Avatar) => (SKINS[a.skin]?.female === a.female ? a.skin : 0);
 
 export const heightCm = (a: Avatar) => HEIGHT_MIN + a.height;
 
@@ -87,6 +103,7 @@ export function encodeAvatar(a: Avatar): Uint8Array<ArrayBuffer> {
     byte(a.waist),
     byte(a.thigh),
     byte(a.quality, QUALITY_MAX),
+    byte(a.skin, SKIN_MAX),
   ]);
 }
 
@@ -107,6 +124,7 @@ export function decodeAvatar(b: ArrayLike<number> | null | undefined): Avatar {
     waist: b[13],
     thigh: b[14],
     quality: b.length > AVATAR_BYTES_V1 ? Math.min(QUALITY_MAX, b[15]) : 0,
+    skin: b.length > AVATAR_BYTES_V1 + 1 ? Math.min(SKIN_MAX, b[16]) : 0,
   };
 }
 
@@ -130,6 +148,7 @@ export function parseAvatar(v: unknown): Avatar | null {
     waist: byte(o.waist, 255, 128),
     thigh: byte(o.thigh, 255, 128),
     quality: byte(o.quality, QUALITY_MAX),
+    skin: byte(o.skin, SKIN_MAX),
   };
 }
 

@@ -80,10 +80,11 @@ voltar para um banco externo (PostgreSQL).
 - **/perfil** (clique no retrato/nome no lobby): o nome é fixo; dá para trocar a senha (pede a atual e encerra as outras
   sessões abertas) e ver as colocações das últimas partidas, ranqueadas (com a variação de rating) e mesas comuns.
 - **Personagem** (só no PC): “Personalizar personagem” abre o editor 3D (three.js, carregado só quando abre). As escolhas
-  ficam em 16 bytes no banco (`User.avatar`, formato em `src/lib/avatar.ts`; os perfis antigos têm 15 e leem a
-  qualidade baixa): sexo, altura (60–310 cm), cor e tamanho do cabelo (loiro, castanho, preto ou ruivo), olhos
-  (pálpebra dupla/monólidos), cor da íris (RGB), orelhas (normais/élficas), braços (masculino), busto, quadril, cintura
-  e coxas (feminino) e a qualidade do modelo 3D (baixa, média ou alta, na aba Geral).
+  ficam em 17 bytes no banco (`User.avatar`, formato em `src/lib/avatar.ts`; os perfis antigos têm 15 ou 16 e leem a
+  qualidade baixa e o visual normal): sexo, altura (60–310 cm), cor e tamanho do cabelo (loiro, castanho, preto ou
+  ruivo), olhos (pálpebra dupla/monólidos), cor da íris (RGB), orelhas (normais/élficas), braços (masculino), busto,
+  quadril, cintura e coxas (feminino), a qualidade do modelo 3D (baixa, média ou alta, na aba Geral) e o visual
+  (normal ou um liberado por código).
 - **Personagem feminina**: a boneca vitoriana comprada no Meshy, em três qualidades
   (`public/personagem/boneca-baixa.glb` ~1,5 MB, `boneca-media.glb` ~3,4 MB e `boneca-alta.glb` ~6,1 MB: o mesmo modelo
   com mais triângulos e texturas de relevo maiores; só a escolhida é baixada, e trocar mostra o aviso de carregando
@@ -122,6 +123,22 @@ voltar para um banco externo (PostgreSQL).
   - Para refazer: ponha os originais em `Modelo/` como `boneco-baixa.glb`, `boneco-media.glb` e `boneco-alta.glb`
     (fora do git, como os da boneca) e rode `python3.11 -I scripts/boneco.py` (ou `qualidade=arquivo` para só
     algumas). Grava os `.glb` e `src/components/avatar/boneco-arquivo.ts`.
+- **Códigos e visuais**: o botão “Código” (com a carta), ao lado de “Aleatório” e “Padrão” no editor, abre a mesma
+  carta do código de mesa, com 12 letras. Um código certo libera um visual (`SKINS` em `src/lib/avatar.ts`), que
+  aparece como “Visual” na aba Geral (dá para voltar ao normal) e continua com as outras escolhas (altura, cabelo,
+  olhos, corpo, qualidade). Os códigos não ficam escritos no repositório: `src/lib/codes.ts` guarda só o SHA-256 de
+  cada um (com um prefixo), conferido no navegador. Um visual de um sexo só vale para ele: no outro, volta ao normal.
+- **Visual “Noite de gala”** (feminino, liberado por código): vestido preto longo com correntes douradas, luvas e o
+  cabelo loiro comprido, feito no Meshy, em três qualidades (`public/personagem/noite-baixa.glb` ~1,3 MB,
+  `noite-media.glb` ~2,7 MB e `noite-alta.glb` ~5,7 MB), preparadas por `scripts/noite.py` com o preparo da boneca
+  (`boneca.bake`: braços, deformações, olhos, pálpebras e orelhas). O cabelo fica sempre comprido (embaixo dele o
+  modelo não tem as costas nem parte do colo, então não há os tamanhos de cabelo); as correntes do colo e o cordão
+  das costas, quase da cor do cabelo, ficam no corpo (pedaços finos e mais alaranjados, achados por ilha da textura),
+  e as pontas claras das mechas vão para o cabelo. Se uma qualidade não carregar, volta para a baixa; se nem ela,
+  para a boneca.
+  - Para refazer: ponha os originais em `Modelo/` como `noite-baixa.glb`, `noite-media.glb` e `noite-alta.glb` (fora
+    do git) e rode `python3.11 -I scripts/noite.py` (ou `qualidade=arquivo`). Grava os `.glb` e
+    `src/components/avatar/noite-arquivo.ts`.
 - **Modelo MakeHuman (reserva, se os do Meshy não carregarem)**: corpo, roupa colante, olhos, cílios e os “targets” de forma vêm do [MakeHuman](https://github.com/makehumancommunity/makehuman)
   (licença CC0). `npm run personagem` baixa esses arquivos (numa versão fixa do repositório), divide a roupa colante
   (tronco, mangas, calça, botas), gera os cabelos e grava tudo em `public/personagem/corpo.bin` e `cabelo.bin` (os

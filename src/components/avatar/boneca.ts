@@ -22,6 +22,7 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { avatarWeights, type Avatar } from "@/lib/avatar";
 import { BONECA_URLS } from "./boneca-arquivo";
 import { BONECO_URLS } from "./boneco-arquivo";
+import { NOITE_URLS } from "./noite-arquivo";
 import { HAIR_RGB } from "./hair";
 
 /** dados que o script de preparo grava em `extras` do nó "corpo" */
@@ -57,11 +58,15 @@ interface Lid {
 
 const loading = new Map<string, Promise<THREE.Group>>();
 
-/** o arquivo de um sexo numa qualidade (0 baixa, 1 média, 2 alta), baixado uma vez só */
-export function loadDoll(female: boolean, quality: number): Promise<THREE.Group> {
-  const urls = female ? BONECA_URLS : BONECO_URLS;
+/** os modelos: f, a boneca; m, o boneco; n, o visual Noite de gala (feminino) */
+export type DollKind = "f" | "m" | "n";
+const URLS: Record<DollKind, readonly string[]> = { f: BONECA_URLS, m: BONECO_URLS, n: NOITE_URLS };
+
+/** o arquivo de um modelo numa qualidade (0 baixa, 1 média, 2 alta), baixado uma vez só */
+export function loadDoll(kind: DollKind, quality: number): Promise<THREE.Group> {
+  const urls = URLS[kind];
   const q = Math.max(0, Math.min(urls.length - 1, Math.round(quality) || 0));
-  const key = `${female ? "f" : "m"}${q}`;
+  const key = `${kind}${q}`;
   let p = loading.get(key);
   if (!p) {
     p = new GLTFLoader().loadAsync(urls[q]).then((g) => g.scene);

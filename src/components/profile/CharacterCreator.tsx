@@ -1,11 +1,14 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { AVATAR_DEFAULT, HAIR_COLORS, HAIR_LENGTHS, HEIGHT_MAX, HEIGHT_MIN, QUALITIES, heightCm, sameAvatar, type Avatar } from "@/lib/avatar";
+import { AVATAR_DEFAULT, HAIR_COLORS, HAIR_LENGTHS, HEIGHT_MAX, HEIGHT_MIN, QUALITIES, SKINS, heightCm, sameAvatar, skinOf, type Avatar } from "@/lib/avatar";
+import { skinForCode } from "@/lib/codes";
 import { BONECA_MB } from "../avatar/boneca-arquivo";
 import { BONECO_MB } from "../avatar/boneco-arquivo";
 import { HAIR_RGB } from "../avatar/hair";
+import { NOITE_MB } from "../avatar/noite-arquivo";
 import { AvatarStage, type Focus } from "../avatar/stage";
+import { LetterDialog } from "../tavern/Dialogs";
 
 type Tab = "geral" | "rosto" | "corpo";
 const TABS: { id: Tab; label: string }[] = [
@@ -31,6 +34,10 @@ const IRIS: { name: string; rgb: [number, number, number] }[] = [
 const hex = (c: readonly number[]) => `#${c.map((v) => v.toString(16).padStart(2, "0")).join("")}`;
 const fromHex = (h: string): [number, number, number] => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) || 0) as [number, number, number];
 const hairHex = (i: number) => `#${HAIR_RGB[i].toString(16).padStart(6, "0")}`;
+/** quanto pesa o modelo destas escolhas (MB) */
+const sizeMb = (a: Avatar) => (a.female ? (skinOf(a) === 1 ? NOITE_MB : BONECA_MB) : BONECO_MB)[a.quality] ?? 0;
+/** a carta do código: o tempo da animação de fechar (o mesmo do lobby) */
+const LETTER_CLOSE_MS = 380;
 
 function heightWord(cm: number): string {
   if (cm < 110) return "pequenino";
@@ -41,8 +48,8 @@ function heightWord(cm: number): string {
   return "colosso";
 }
 
-/** um personagem sorteado (a qualidade do modelo não é sorteada: fica a escolhida) */
-function randomAvatar(quality: number): Avatar {
+/** um personagem sorteado (a qualidade do modelo e o visual não são sorteados: ficam os escolhidos) */
+function randomAvatar(quality: number, skin: number): Avatar {
   const r = Math.random;
   const female = r() < 0.5;
   // quase sempre gente comum; às vezes alguém bem pequeno ou um gigante
@@ -62,6 +69,7 @@ function randomAvatar(quality: number): Avatar {
     waist: mid(),
     thigh: mid(),
     quality,
+    skin,
   };
 }
 
@@ -82,6 +90,16 @@ export function CharacterCreator({ initial, onClose, onSaved }: { initial: Avata
   const stage = useRef<AvatarStage | null>(null);
   const first = useRef(initial);
   const dirty = !sameAvatar(a, initial);
+  /** a carta do código (botão "Código") */
+  const [letter, setLetter] = useState<"closed" | "open" | "closing">("closed");
+  const letterOpen = useRef(false);
+  useEffect(() => {
+    letterOpen.current = letter !== "closed";
+  }, [letter]);
+  // (o editor só existe no navegador: carregado sem SSR)
+  const [vp, setVp] = useState(() => ({ w: innerWidth, h: innerHeight }));
+  /** os visuais que este jogador já tem (o normal, o salvo e os liberados agora por código) */
+  const [skins, setSkins] = useState<number[]>(() => [...new Set([0, initial.skin])]);
 
   useEffect(() => {
     let st: AvatarStage | null = null;
@@ -130,10 +148,31 @@ export function CharacterCreator({ initial, onClose, onSaved }: { initial: Avata
     cancelRef.current = cancel;
   });
   useEffect(() => {
-    const key = (e: KeyboardEvent) => e.key === "Escape" && cancelRef.current();
+    // (com a carta aberta, o Esc fecha só ela)
+    const key = (e: KeyboardEvent) => e.key === "Escape" && !letterOpen.current && cancelRef.current();
     addEventListener("keydown", key);
     return () => removeEventListener("keydown", key);
   }, []);
+  useEffect(() => {
+    const size = () => setVp({ w: innerWidth, h: innerHeight });
+    addEventListener("resize", size);
+    return () => removeEventListener("resize", size);
+  }, []);
+  const closeLetter = () => {
+    setLetter((l) => (l === "open" ? "closing" : l));
+    setTimeout(() => setLetter("closed"), LETTER_CLOSE_MS);
+  };
+  /** a carta carimbada: o código libera um visual (o modelo dele já começa a baixar) */
+  const redeem = async (code: string): Promise<true | string> => {
+    const skin = await skinForCode(code);
+    if (skin === undefined) return "este navegador não consegue conferir o código aqui";
+    if (skin === null) return "esse código não existe";
+    const sk = SKINS[skin];
+    if (sk.female !== null && sk.female !== a.female) return `esse código é de um visual ${sk.female ? "feminino" : "masculino"}: troque o sexo na aba Geral`;
+    setSkins((l) => (l.includes(skin) ? l : [...l, skin]));
+    set({ skin });
+    return true;
+  };
   const save = async () => {
     if (busy) return;
     if (!dirty) return onClose();
@@ -213,7 +252,19 @@ export function CharacterCreator({ initial, onClose, onSaved }: { initial: Avata
                 <Range value={a.height} max={HEIGHT_MAX - HEIGHT_MIN} onChange={(v) => set({ height: v })} lo={`${HEIGHT_MIN} cm`} hi={`${HEIGHT_MAX} cm`} label="Altura" />
               </Field>
               <p className="pf-cc-note">O barril ao lado tem 90 cm.</p>
-              <Field label="Qualidade" value={`${(a.female ? BONECA_MB : BONECO_MB)[a.quality]?.toLocaleString("pt-BR")} MB`}>
+              {skins.length > 1 && (
+                <>
+                  <Field label="Visual" value={SKINS[a.skin]?.name}>
+                    <Seg value={skins.indexOf(a.skin)} options={skins.map((i) => SKINS[i].name)} onChange={(v) => set({ skin: skins[v] })} />
+                  </Field>
+                  {SKINS[a.skin]?.female != null && SKINS[a.skin].female !== a.female && (
+                    <p className="pf-cc-note">
+                      O visual {SKINS[a.skin].name} aparece no personagem {SKINS[a.skin].female ? "feminino" : "masculino"}.
+                    </p>
+                  )}
+                </>
+              )}
+              <Field label="Qualidade" value={`${sizeMb(a).toLocaleString("pt-BR")} MB`}>
                 <Seg value={a.quality} options={[...QUALITIES]} onChange={(v) => set({ quality: v })} />
               </Field>
               <p className="pf-cc-note">Mais qualidade, mais detalhes no corpo, no rosto e no cabelo, mas o modelo pesa mais para baixar e desenhar.</p>
@@ -238,10 +289,12 @@ export function CharacterCreator({ initial, onClose, onSaved }: { initial: Avata
                   ))}
                 </div>
               </Field>
-              {a.female ? (
+              {a.female && SKINS[skinOf(a)].hairLength ? (
                 <Field label="Tamanho do cabelo">
                   <Seg value={a.hairLength} options={[...HAIR_LENGTHS]} onChange={(v) => set({ hairLength: v })} />
                 </Field>
+              ) : a.female ? (
+                <p className="pf-cc-note">O tamanho do cabelo não muda no visual {SKINS[skinOf(a)].name}.</p>
               ) : (
                 <p className="pf-cc-note">O tamanho do cabelo muda na personagem feminina.</p>
               )}
@@ -300,7 +353,7 @@ export function CharacterCreator({ initial, onClose, onSaved }: { initial: Avata
         </div>
         <footer className="pf-cc-foot">
           <div className="pf-cc-row">
-            <button type="button" className="pf-cc-link" onClick={() => set(randomAvatar(a.quality))}>
+            <button type="button" className="pf-cc-link" onClick={() => set(randomAvatar(a.quality, a.skin))}>
               <svg viewBox="0 0 24 24" aria-hidden>
                 <path d="M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Zm2.5 3a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3Zm9 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3Zm-4.5 4.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3ZM7.5 15a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3Zm9 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3Z" />
               </svg>
@@ -311,6 +364,14 @@ export function CharacterCreator({ initial, onClose, onSaved }: { initial: Avata
                 <path d="M12 4a8 8 0 1 1-7.7 10h2.1A6 6 0 1 0 12 6v3L7.5 5 12 1Z" />
               </svg>
               Padrão
+            </button>
+            <button type="button" className="pf-cc-link" onClick={() => setLetter("open")} title="Usar um código">
+              <svg viewBox="0 0 24 24" aria-hidden className="pf-cc-letter">
+                <rect x="3" y="5.5" width="18" height="13" rx="1.5" />
+                <path d="m3.6 6.4 8.4 6.4 8.4-6.4" />
+                <circle cx="12" cy="13.6" r="2.4" />
+              </svg>
+              Código
             </button>
           </div>
           {err && (
@@ -328,6 +389,9 @@ export function CharacterCreator({ initial, onClose, onSaved }: { initial: Avata
           </div>
         </footer>
       </aside>
+      {letter !== "closed" && (
+        <LetterDialog kind="personagem" vp={vp} closing={letter === "closing"} onClose={closeLetter} onJoin={redeem} onEnter={closeLetter} />
+      )}
     </div>
   );
 }
