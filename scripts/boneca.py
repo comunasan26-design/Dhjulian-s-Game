@@ -1889,7 +1889,13 @@ def fill_small_holes(obj, max_edges=40):
 # ---------------------------------------------------------------- principal
 
 
-def bake(quality, src):
+def bake(quality, src, name="boneca", ornament=True, cut=True, hair_fn=None, cover_fn=None):
+    """
+    Prepara e grava public/personagem/<name>-<quality>.glb. Para outro modelo feito do mesmo jeito (o visual Noite de
+    gala, scripts/noite.py): ornament, tirar o enfeite do lado direito da cabeça; cut, os quatro tamanhos de cabelo
+    (com a nuca refeita; sem, o cabelo fica sempre como veio); hair_fn(m, col, adj), as faces do cabelo (padrão:
+    hair_faces); cover_fn(V, F, col, adj, hair), faces do corpo que vão junto com o cabelo (cobertas por ele).
+    """
     print(f"== {quality}: {src}")
     m = Model(src)
 
@@ -1900,12 +1906,12 @@ def bake(quality, src):
     tex = pixels(m.base)
     col = face_colors(m, tex)
     adj = face_adjacency(m.F)
-    hair = hair_faces(m, col, adj)
+    hair = (hair_fn or hair_faces)(m, col, adj)
     print(f"cabelo: {hair.sum()} de {len(m.F)} triângulos")
 
     # sem o enfeite do lado direito da cabeça (a rosa, o laço e as fitas): só o do lado esquerdo fica. O buraco que
     # ele deixa no cabelo é tapado com cabelo
-    orn = right_ornament(m.V, m.F, col, adj, hair)
+    orn = right_ornament(m.V, m.F, col, adj, hair) if ornament else np.zeros(len(m.F), bool)
     if orn.any():
         tex, redone = repaint_stains(m, tex, orn, hair)
         print(f"textura: {redone.sum()} pontos repintados (o enfeite pintado no cabelo em volta e o próprio enfeite)")
@@ -1946,9 +1952,9 @@ def bake(quality, src):
     for o in list(bpy.data.objects):
         bpy.data.objects.remove(o)
     # pescoço/ombros/costas por baixo do cabelo, para os cortes curtos (antes do corpo: a pele embaixo dela se ajeita)
-    cuts = [1.40, 1.265, 1.13, -1]
+    cuts = [1.40, 1.265, 1.13, -1] if cut else [-1, -1, -1, -1]
     uv0 = skin_uv(V, m.F, m.UV, col, ~hair)
-    neck = nape(V, m.F, m.UV, tex, ~hair, col, w, cuts[0] + 0.025)
+    neck = nape(V, m.F, m.UV, tex, ~hair, col, w, cuts[0] + 0.025) if cut else None
     if neck is not None:
         tips = hair_tips(V, m.F, col, adj, hair, neck[4])
         if tips.any():
@@ -1968,9 +1974,13 @@ def bake(quality, src):
         body_v &= ~cream_v
         print("pele ajeitada embaixo da nuca:", neck[3](Vb, body_v), "vértices;", "roupa:", neck[3](Vb, cream_v, cloth=True))
 
-    corpo, _ = build_object("corpo", Vb, m.F[~hair], m.UV[~hair], mat_body, keys)
+    # (as medidas do cabelo e dos olhos não mudam com as faces do corpo que vão junto com o cabelo)
+    with_hair = hair | cover_fn(V, m.F, col, adj, hair) if cover_fn else hair
+    if cover_fn:
+        print(f"corpo coberto pelo cabelo: {(with_hair & ~hair).sum()} triângulos vão junto com ele")
+    corpo, _ = build_object("corpo", Vb, m.F[~with_hair], m.UV[~with_hair], mat_body, keys)
     print("furos tapados:", fill_small_holes(corpo))
-    cabelo, _ = build_object("cabelo", V, m.F[hair], m.UV[hair], mat_hair, keys)
+    cabelo, _ = build_object("cabelo", V, m.F[with_hair], m.UV[with_hair], mat_hair, keys)
     if neck is not None:
         NV, NF, NC = neck[:3]
         NUV = np.broadcast_to(uv0, (len(NF), 3, 2)).copy()
@@ -2005,7 +2015,7 @@ def bake(quality, src):
         if img.size[0] > px:
             img.scale(px, px)
     os.makedirs(OUT, exist_ok=True)
-    out = os.path.join(OUT, f"boneca-{quality}.glb")
+    out = os.path.join(OUT, f"{name}-{quality}.glb")
     for o in bpy.data.objects:
         o.select_set(True)
     bpy.ops.export_scene.gltf(
@@ -2027,7 +2037,7 @@ def bake(quality, src):
         export_animations=False,
         export_skins=False,
     )
-    print(f"boneca-{quality}.glb: {os.path.getsize(out) // 1024} KB, {len(m.F)} triângulos")
+    print(f"{name}-{quality}.glb: {os.path.getsize(out) // 1024} KB, {len(m.F)} triângulos")
 
 
 def write_urls(name="boneca", what="da personagem"):

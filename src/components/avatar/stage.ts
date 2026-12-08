@@ -4,9 +4,9 @@
  */
 import * as THREE from "three";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
-import { heightCm, type Avatar } from "@/lib/avatar";
+import { heightCm, skinOf, type Avatar } from "@/lib/avatar";
 import { AvatarModel } from "./build";
-import { DollModel, loadDoll } from "./boneca";
+import { DollModel, loadDoll, type DollKind } from "./boneca";
 import { loadCorpo } from "./corpo";
 import { HairSet, loadHair } from "./hair";
 
@@ -72,8 +72,8 @@ export class AvatarStage {
   private scene = new THREE.Scene();
   private camera = new THREE.PerspectiveCamera(28, 1, 0.02, 60);
   /**
-   * o personagem à mostra e os já carregados: "m0".."m2" (masculino em cada qualidade), "f0".."f2" (feminino) e "mh"
-   * (o do MakeHuman, a reserva dos dois)
+   * o personagem à mostra e os já carregados: "m0".."m2" (masculino em cada qualidade), "f0".."f2" (feminino),
+   * "n0".."n2" (o visual Noite de gala) e "mh" (o do MakeHuman, a reserva de todos)
    */
   private model: Figure | null = null;
   private figures = new Map<string, Promise<Figure>>();
@@ -174,15 +174,15 @@ export class AvatarStage {
 
   /** qual personagem mostra estas escolhas */
   private keyOf(a: Avatar): string {
-    return `${a.female ? "f" : "m"}${a.quality}`;
+    return `${a.female ? (skinOf(a) === 1 ? "n" : "f") : "m"}${a.quality}`;
   }
 
   /**
-   * carrega (uma vez) um personagem. Se o de uma qualidade não carregar, tenta a baixa; se nem ela, volta a ser o do
-   * MakeHuman (um modelo que sabe ser masculino e feminino).
+   * carrega (uma vez) um personagem. Se o de uma qualidade não carregar, tenta a baixa; se nem ela, o visual volta a
+   * ser a boneca, e os outros, o do MakeHuman (um modelo que sabe ser masculino e feminino).
    */
   private figure(key: string): Promise<Figure> {
-    const female = key[0] === "f";
+    const kind = key[0] as DollKind;
     const q = Number(key.slice(1));
     const make =
       key === "mh"
@@ -191,12 +191,12 @@ export class AvatarStage {
               ([corpo, hair]): Figure => new AvatarModel(corpo, new HairSet(hair)),
             )
         : () =>
-            loadDoll(female, q)
+            loadDoll(kind, q)
               .then((scene): Figure => new DollModel(scene))
               .catch(
                 (e) => (
-                  console.error(`${female ? "boneca" : "boneco"} (qualidade ${q}) não carregou:`, e),
-                  this.figure(q > 0 ? `${key[0]}0` : "mh")
+                  console.error(`modelo ${key} (qualidade ${q}) não carregou:`, e),
+                  this.figure(q > 0 ? `${kind}0` : kind === "n" ? "f0" : "mh")
                 ),
               );
     let p = this.figures.get(key);

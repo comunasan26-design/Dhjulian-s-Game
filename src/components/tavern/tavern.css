@@ -1795,6 +1795,14 @@
   55% { opacity: 0.85; filter: blur(0.6px); }
   100% { opacity: 1; filter: none; transform: none; }
 }
+/* o código de 12 letras do editor de personagem: o campo mais largo, com letras menores */
+.tv .tv-bigenv.long .tv-hand,
+.tv .tv-bigenv.long .tv-ink {
+  left: 90px;
+  width: 620px;
+  font-size: 44px;
+  letter-spacing: 0.1em;
+}
 .tv .tv-hand::placeholder {
   color: rgba(60, 30, 8, 0.22);
   -webkit-text-fill-color: rgba(60, 30, 8, 0.22);
