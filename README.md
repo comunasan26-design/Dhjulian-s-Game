@@ -183,6 +183,43 @@ npx tsx scripts/lobby3d.mts .meshy
 O primeiro script cria cada modelo (prévia e textura PBR) e baixa os `.glb` para `.meshy/`. O segundo reduz as
 texturas para JPEG de 512 px, ajusta escala e orientação e grava `public/tavern/3d/{selo,sinete,rolo}.glb`.
 
+## Sala de depuração 3D (código 00000)
+
+Escrevendo **00000** na carta do lobby (ou abrindo `/sala/00000`) entra-se numa sala de testes do jogo em 3D, só com
+você e cinco bots, sem servidor de jogo (o alfabeto dos códigos de sala não tem "0", então nunca colide com uma sala
+de verdade). Arquivos em `src/components/sala3d/`.
+
+- **Mesa e cadeira**: geradas no Meshy (multi-imagem → 3D) a partir das folhas de referência em `scripts/sala3d/`.
+- **Personagens** (`rig.ts`): o seu personagem do perfil e bots com aparência sorteada. O esqueleto e as animações
+  vêm do rigging do Meshy feito sobre os modelos do editor (boneca, boneco e Noite de gala); no jogo os pesos do
+  esqueleto são passados para o modelo do editor, que continua com as escolhas do jogador (altura, cabelo, olhos,
+  corpo). As animações (andar até a cadeira e sentar, sentado, conversar, aplaudir, joinha) são alinhadas no mesmo
+  assento e a cadeira escala com a altura de cada um.
+- **Entrada** (`cena.ts`): a câmera gira em volta da mesa enquanto cada um vai até a sua cadeira (puxada para trás),
+  senta e puxa a cadeira para perto da mesa ("Pular" adianta). Depois a câmera vai para os seus olhos.
+- **Cartas** (`cartas.ts`): caixas finas com a frente desenhada num canvas (moldura de metal, arte, textos) e o verso
+  do baralho. As cartas da mão ficam em leque embaixo da tela; arraste uma até a mesa (ela cai onde você soltar, por
+  cima do que estiver embaixo) ou toque nela para jogar na sua frente. Toque num monte para comprar e numa carta da
+  mesa para pegá-la de volta; arrastar fora das cartas olha em volta. Os bots às vezes conversam e reagem às suas
+  jogadas.
+
+Para gerar os modelos de novo (créditos do Meshy: ≈ 30 por móvel; por personagem, 5 do rigging + 3 por animação):
+
+```bash
+MESHY_API_KEY=... npx tsx scripts/sala3d.mts gerar mesa cadeira
+```
+
+```bash
+MESHY_API_KEY=... npx tsx scripts/sala3d.mts rig f m n
+```
+
+```bash
+npx tsx scripts/sala3d.mts preparar
+```
+
+Os arquivos brutos ficam em `.meshy/sala3d/` (fora do git); `preparar` grava `public/sala3d/` (mesa, cadeira e, de
+cada personagem, só a malha com o esqueleto e as animações).
+
 ## Carregamento das páginas
 
 Um véu escuro (`src/components/PageVeil.tsx`) cobre a tela no primeiro carregamento e em cada troca de página
