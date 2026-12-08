@@ -11,6 +11,7 @@ import { Icon, TavernDefs, TavernSign, WoodBrassDefs } from "./Art";
 import { loadAnim } from "./anim";
 import { baked } from "./baked";
 import { DiceThrow, throwSrc } from "./DiceThrow";
+import { SALA_DEBUG } from "../sala3d/codigo";
 import { CreateTableDialog, LetterDialog } from "./Dialogs";
 import { Dust } from "./Dust";
 import { tavernFonts } from "./fonts";
@@ -84,6 +85,8 @@ export function TavernLobby({ username }: { username: string }) {
   /** só entra na mesa (API); a navegação fica com quem chamou, depois da animação */
   const join = useCallback(async (code: string): Promise<true | string> => {
     const clean = code.trim().toUpperCase();
+    // a sala de depuração 3D não existe no servidor
+    if (clean === SALA_DEBUG) return true;
     const res = await fetch(`/api/rooms/${clean}/join`, { method: "POST" }).catch(() => null);
     const data = res ? await res.json().catch(() => ({})) : {};
     if (!res?.ok) return data.error ?? "Não foi possível entrar.";
