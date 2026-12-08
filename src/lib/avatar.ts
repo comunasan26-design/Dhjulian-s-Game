@@ -5,7 +5,7 @@
  *   1  sexo           0 = masculino (padrão), 1 = feminino
  *   2  altura         0..250 -> 60..310 cm (padrão 110 = 170 cm)
  *   3  cor do cabelo  0 loiro (padrão), 1 castanho, 2 preto, 3 ruivo
- *   4  tamanho        0 curto (padrão), 1 médio, 2 longo, 3 grande
+ *   4  tamanho        0 curto (padrão), 1 médio, 2 longo, 3 grande (feminino)
  *   5  olhos          0 pálpebra dupla (padrão), 1 monólidos
  *   6-8 íris          r, g, b
  *   9  orelhas        0 normal (padrão), 1 elfo
@@ -14,7 +14,7 @@
  *   12 quadril        0..255 (feminino)
  *   13 cintura        0..255 (feminino)
  *   14 coxas          0..255 (feminino)
- *   15 qualidade      0 baixa (padrão), 1 média, 2 alta — do modelo 3D (feminino; perfis antigos têm 15 bytes)
+ *   15 qualidade      0 baixa (padrão), 1 média, 2 alta — do modelo 3D (perfis antigos têm 15 bytes)
  */
 export interface Avatar {
   female: boolean;
@@ -58,7 +58,7 @@ export const AVATAR_DEFAULT: Avatar = {
 export const HAIR_COLORS = ["Loiro", "Castanho", "Preto", "Ruivo"] as const;
 const HAIR_COLOR_MAX = HAIR_COLORS.length - 1;
 export const HAIR_LENGTHS = ["Curto", "Médio", "Longo", "Grande"] as const;
-/** qualidade do modelo 3D (por enquanto só a personagem feminina tem mais de uma) */
+/** qualidade do modelo 3D (o mesmo modelo com mais ou menos triângulos e texturas maiores ou menores) */
 export const QUALITIES = ["Baixa", "Média", "Alta"] as const;
 const QUALITY_MAX = QUALITIES.length - 1;
 

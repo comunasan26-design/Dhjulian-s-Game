@@ -83,7 +83,7 @@ voltar para um banco externo (PostgreSQL).
   ficam em 16 bytes no banco (`User.avatar`, formato em `src/lib/avatar.ts`; os perfis antigos têm 15 e leem a
   qualidade baixa): sexo, altura (60–310 cm), cor e tamanho do cabelo (loiro, castanho, preto ou ruivo), olhos
   (pálpebra dupla/monólidos), cor da íris (RGB), orelhas (normais/élficas), braços (masculino), busto, quadril, cintura
-  e coxas (feminino) e a qualidade do modelo 3D (feminino: baixa, média ou alta, na aba Geral).
+  e coxas (feminino) e a qualidade do modelo 3D (baixa, média ou alta, na aba Geral).
 - **Personagem feminina**: a boneca vitoriana comprada no Meshy, em três qualidades
   (`public/personagem/boneca-baixa.glb` ~1,5 MB, `boneca-media.glb` ~3,4 MB e `boneca-alta.glb` ~6,1 MB: o mesmo modelo
   com mais triângulos e texturas de relevo maiores; só a escolhida é baixada, e trocar mostra o aviso de carregando
@@ -102,18 +102,32 @@ voltar para um banco externo (PostgreSQL).
   (`src/components/avatar/boneca.ts`) as deformações são somadas na CPU; o cabelo é cortado no shader pela altura (os
   quatro tamanhos) e recolorido a partir do brilho da textura (loiro é a cor original); a íris azul da textura vira a
   cor escolhida; nos monólidos a pálpebra é redesenhada mais baixa e sem o vinco. Se uma qualidade não carregar, volta
-  para a baixa; se nem ela, para a personagem do MakeHuman abaixo.
+  para a baixa; se nem ela, para a personagem do MakeHuman abaixo (só reserva).
   - Para refazer: ponha os originais em `Modelo/` como `baixa.blend` (ou `.glb`), `media.glb` e `alta.glb` (ficam fora
     do git — é um modelo pago e o repositório é público) e rode `python3.11 -I scripts/boneca.py` com o Blender como
     módulo Python (`pip install bpy==4.4.0`, que pede Python 3.11), ou só algumas: `python3.11 -I scripts/boneca.py
     media=Modelo/outro.glb` (também `blender -b -P scripts/boneca.py -- media=...`). O script grava os `.glb` e os
     endereços com o hash (e o tamanho de cada um) em `src/components/avatar/boneca-arquivo.ts`.
-- **Modelo (masculino)**: corpo, roupa colante, olhos, cílios e os “targets” de forma vêm do [MakeHuman](https://github.com/makehumancommunity/makehuman)
+- **Personagem masculino**: o “Elias Thornwood” feito no Meshy, também em três qualidades
+  (`public/personagem/boneco-baixa.glb` ~1,0 MB, `boneco-media.glb` ~2,2 MB e `boneco-alta.glb` ~5,0 MB: 10, 30 e 100
+  mil triângulos), preparadas por `scripts/boneco.py` (que usa as partes comuns de `boneca.py`). O modelo vem numa
+  malha só, já com os braços para baixo; o cabelo fica nela (separado, ganharia uma quina de luz na linha do cabelo) e
+  é marcado por vértice (atributo `_HAIR`: as faces do cabelo, achadas pela cor da textura e crescidas até as pontas
+  das mechas, e uma volta em torno delas, onde só os pontos com cara de cabelo mudam). O script mede olhos (a íris é
+  cinza-esverdeada), cílios e pálpebras, e cria as shape keys dos braços (finos e fortes, medidos pela axila em
+  fatias da malha) e das orelhas de elfo. No navegador ele usa o mesmo código da boneca: o cabelo é recolorido (preto
+  é a cor original; os reflexos são amaciados para o loiro não ficar com riscas brancas), com as sobrancelhas; a íris,
+  os monólidos, a altura e os braços funcionam igual. O tamanho do cabelo não muda (o cabelo é esculpido na malha).
+  Se uma qualidade não carregar, volta para a baixa; se nem ela, para o personagem do MakeHuman abaixo.
+  - Para refazer: ponha os originais em `Modelo/` como `boneco-baixa.glb`, `boneco-media.glb` e `boneco-alta.glb`
+    (fora do git, como os da boneca) e rode `python3.11 -I scripts/boneco.py` (ou `qualidade=arquivo` para só
+    algumas). Grava os `.glb` e `src/components/avatar/boneco-arquivo.ts`.
+- **Modelo MakeHuman (reserva, se os do Meshy não carregarem)**: corpo, roupa colante, olhos, cílios e os “targets” de forma vêm do [MakeHuman](https://github.com/makehumancommunity/makehuman)
   (licença CC0). `npm run personagem` baixa esses arquivos (numa versão fixa do repositório), divide a roupa colante
   (tronco, mangas, calça, botas), gera os cabelos e grava tudo em `public/personagem/corpo.bin` e `cabelo.bin` (os
   endereços levam o hash do conteúdo, em `src/components/avatar/arquivos.ts`, para nunca ficar arquivo velho em cache).
   No navegador os controles só somam os targets (instantâneo).
-- **Roupa** (MakeHuman): a feminina (reserva, se a boneca falhar) é um vestido de taverna (corpete vinho justo que marca a cintura, painel com cordão cruzado,
+- **Roupa** (MakeHuman, reserva): a feminina é um vestido de taverna (corpete vinho justo que marca a cintura, painel com cordão cruzado,
   chemise clara com faixa franzida e mangas bufantes, saia longa e rodada, aberta na frente sobre uma anágua de três
   babados, que sai do corpete sem costura aparente); a masculina, camisa creme de manga longa com gola em V amarrada,
   colete marrom aberto até o quadril, cinto de couro com fivela, bolsa e ponta pendurada, braçadeiras de couro com
