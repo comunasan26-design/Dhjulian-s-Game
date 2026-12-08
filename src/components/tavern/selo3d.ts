@@ -223,8 +223,10 @@ export class Selo3D extends Mesa3D {
     this.spot.position.copy(this.tampo.local(px, py));
     this.spotScale = size / 140;
     this.spot.scale.setScalar(this.spotScale);
-    const rect = this.tampo.box(px - 100 * this.spotScale, py - 70 * this.spotScale, px + 100 * this.spotScale, py + 120 * this.spotScale, 420 * this.spotScale, 4);
-    this.setRect(rect, scale, this.spot.position, 220);
+    // a luz vem de trás e da esquerda: a sombra do sinete erguido cai para a direita e para a frente
+    const s = this.spotScale;
+    const rect = this.tampo.box(px - 100 * s, py - 70 * s, px + 250 * s, py + 280 * s, 420 * s, 4);
+    this.setRect(rect, scale, this.spot.position, 340 * s);
     return rect;
   }
 
