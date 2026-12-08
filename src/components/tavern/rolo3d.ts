@@ -57,6 +57,9 @@ function tear(seed: number) {
  * Frente e verso do papel (canvas). `L` é o comprimento todo; o conteúdo começa em `top` (logo depois do rolo de
  * cima). Linhas com `metal`/moedas usam as imagens assadas do lobby.
  */
+/** quanto do papel vem da luz da cena e quanto é a cor da textura direto (para bater com os papéis em HTML) */
+const PAPER_LIT = 0x5a5a5a, PAPER_GLOW = 0.92;
+
 export async function paperTextures(rows: HeroRow[] | null, L: number, top: number, fonts: PaperFonts, coin: (rank: number) => string | null): Promise<[HTMLCanvasElement, HTMLCanvasElement]> {
   const W = 1024, H = Math.round(L * PX);
   const parch = await img("/tavern/parchment.webp");
@@ -255,8 +258,8 @@ export class Rolo3D extends Mesa3D {
       }
     this.geo.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
     this.geo.setIndex(idx);
-    this.front = new THREE.MeshStandardMaterial({ roughness: 0.92, metalness: 0, alphaTest: 0.5, side: THREE.FrontSide, color: 0xe6ddd2 });
-    this.back = new THREE.MeshStandardMaterial({ roughness: 0.95, metalness: 0, alphaTest: 0.5, side: THREE.BackSide, color: 0xcdbfa8 });
+    this.front = new THREE.MeshStandardMaterial({ roughness: 0.92, metalness: 0, alphaTest: 0.5, side: THREE.FrontSide, color: PAPER_LIT, emissive: 0xffffff, emissiveIntensity: PAPER_GLOW, toneMapped: false });
+    this.back = new THREE.MeshStandardMaterial({ roughness: 0.95, metalness: 0, alphaTest: 0.5, side: THREE.BackSide, color: PAPER_LIT, emissive: 0xe8dcc8, emissiveIntensity: PAPER_GLOW, toneMapped: false });
     for (const m of [this.front, this.back]) {
       const mesh = new THREE.Mesh(this.geo, m);
       mesh.castShadow = true;
@@ -319,6 +322,8 @@ export class Rolo3D extends Mesa3D {
       t.colorSpace = THREE.SRGBColorSpace;
       t.anisotropy = 8;
       m.map = t;
+      // a textura também é emissiva: o papel fica com a cor dos papéis em HTML, e a luz só dá o volume do rolo
+      m.emissiveMap = t;
       m.needsUpdate = true;
     }
     this.invalidate();
