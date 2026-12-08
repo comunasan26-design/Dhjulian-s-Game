@@ -6,13 +6,13 @@ import * as THREE from "three";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { heightCm, type Avatar } from "@/lib/avatar";
 import { AvatarModel } from "./build";
-import { DollModel, loadBoneca } from "./boneca";
+import { DollModel, loadDoll } from "./boneca";
 import { loadCorpo } from "./corpo";
 import { HairSet, loadHair } from "./hair";
 
 export type Focus = "corpo" | "rosto";
 
-/** o que o palco precisa de um personagem (masculino: MakeHuman, build.ts; feminino: a boneca, boneca.ts) */
+/** o que o palco precisa de um personagem (os do Meshy, boneca.ts; a reserva do MakeHuman, build.ts) */
 interface Figure {
   readonly group: THREE.Group;
   bodyHeight: number;
@@ -71,7 +71,10 @@ export class AvatarStage {
   readonly renderer: THREE.WebGLRenderer;
   private scene = new THREE.Scene();
   private camera = new THREE.PerspectiveCamera(28, 1, 0.02, 60);
-  /** o personagem à mostra e os já carregados: "m" (masculino) e "f0", "f1", "f2" (feminino em cada qualidade) */
+  /**
+   * o personagem à mostra e os já carregados: "m0".."m2" (masculino em cada qualidade), "f0".."f2" (feminino) e "mh"
+   * (o do MakeHuman, a reserva dos dois)
+   */
   private model: Figure | null = null;
   private figures = new Map<string, Promise<Figure>>();
   private ready_ = new Set<string>();
@@ -171,25 +174,31 @@ export class AvatarStage {
 
   /** qual personagem mostra estas escolhas */
   private keyOf(a: Avatar): string {
-    return a.female ? `f${a.quality}` : "m";
+    return `${a.female ? "f" : "m"}${a.quality}`;
   }
 
   /**
-   * carrega (uma vez) um personagem. Se a boneca de uma qualidade não carregar, tenta a baixa; se nem ela, a
-   * personagem feminina volta a ser a do MakeHuman (o mesmo modelo do masculino, que também sabe ser feminino).
+   * carrega (uma vez) um personagem. Se o de uma qualidade não carregar, tenta a baixa; se nem ela, volta a ser o do
+   * MakeHuman (um modelo que sabe ser masculino e feminino).
    */
   private figure(key: string): Promise<Figure> {
+    const female = key[0] === "f";
     const q = Number(key.slice(1));
     const make =
-      key === "m"
+      key === "mh"
         ? () =>
             Promise.all([loadCorpo(), loadHair().catch((e) => (console.error("cabelo não carregou:", e), null))]).then(
               ([corpo, hair]): Figure => new AvatarModel(corpo, new HairSet(hair)),
             )
         : () =>
-            loadBoneca(q)
+            loadDoll(female, q)
               .then((scene): Figure => new DollModel(scene))
-              .catch((e) => (console.error(`boneca (qualidade ${q}) não carregou:`, e), this.figure(q > 0 ? "f0" : "m")));
+              .catch(
+                (e) => (
+                  console.error(`${female ? "boneca" : "boneco"} (qualidade ${q}) não carregou:`, e),
+                  this.figure(q > 0 ? `${key[0]}0` : "mh")
+                ),
+              );
     let p = this.figures.get(key);
     if (!p) {
       p = make().then((fig) => {

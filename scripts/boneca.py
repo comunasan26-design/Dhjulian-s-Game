@@ -1787,13 +1787,15 @@ def elf_ears(V, F, col, faces, eyes):
     return allP, allF, np.array(allC)
 
 
-def eyelids(V, F, UV, tex, faces, eyes):
+def eyelids(V, F, UV, tex, faces, eyes, crease=0.0065, lash_max=None, drop=None):
     """
     Monólidos: medidas da pálpebra de cada olho, para o navegador desenhar por cima da textura uma pálpebra mais baixa
     e sem o vinco da pálpebra dupla (a textura dos olhos é pequena e está picada em várias ilhas de UV: desenhar no
     shader sai liso em qualquer zoom). No plano do rosto, a partir do centro da íris (s para fora, t para cima, em
     metros), a linha dos cílios de cima é medida coluna por coluna (o escuro acima da íris) e vira duas parábolas
-    t = a s² + b s + c: a de baixo e a de cima dos cílios. Vão junto a cor dos cílios e a da pele logo acima do vinco.
+    t = a s² + b s + c: a de baixo e a de cima dos cílios. Vão junto a cor dos cílios e a da pele logo acima do vinco
+    (crease: a altura do vinco da pálpebra dupla acima dos cílios; lash_max: a grossura máxima dos cílios, onde o escuro
+    embaixo deles é a íris; drop: quanto a pálpebra desce, se não 15% do raio).
     """
     c = V[F].mean(1)
     n = np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]])
@@ -1818,10 +1820,11 @@ def eyelids(V, F, UV, tex, faces, eyes):
                 tops.append(tt.max())
                 bots.append(tt.min())
         ss, tops, bots = np.array(ss), np.array(tops), np.array(bots)
+        if lash_max:
+            bots = np.maximum(bots, tops - lash_max)
         low = np.polyfit(ss, bots, 2)
         high = np.polyfit(ss, tops, 2)
         s0, s1 = float(ss.min()), float(ss.max())
-        crease = 0.0065
         lt = np.polyval(high, st[:, 0])
         lash = (val < 0.25) & dark
         above = (st[:, 1] > lt + crease) & (st[:, 1] < lt + crease + 0.003) & (st[:, 0] > s0) & (st[:, 0] < s1)
@@ -1833,7 +1836,7 @@ def eyelids(V, F, UV, tex, faces, eyes):
                 "s": [round(s0, 4), round(s1, 4)],
                 "baixo": np.round(low, 3).tolist(),
                 "cima": np.round(high, 3).tolist(),
-                "desce": round(0.15 * R0, 4),
+                "desce": round(drop or 0.15 * R0, 4),
                 "vinco": crease,
                 "cilios": np.round(np.median(srgb_to_linear(col[lash]), 0), 4).tolist(),
                 "pele": None if skin is None else np.round(skin, 4).tolist(),
@@ -2027,23 +2030,23 @@ def bake(quality, src):
     print(f"boneca-{quality}.glb: {os.path.getsize(out) // 1024} KB, {len(m.F)} triângulos")
 
 
-def write_urls():
+def write_urls(name="boneca", what="da personagem"):
     """endereços dos arquivos de cada qualidade (com o hash do conteúdo, para nunca ficar arquivo velho em cache)
-    e o tamanho de cada um (o editor mostra quanto pesa baixar)"""
+    e o tamanho de cada um (o editor mostra quanto pesa baixar); name: boneca ou boneco"""
     urls, sizes = [], []
     for q in QUALITIES:
-        path = os.path.join(OUT, f"boneca-{q}.glb")
+        path = os.path.join(OUT, f"{name}-{q}.glb")
         if not os.path.exists(path):
             sys.exit(f"falta {os.path.relpath(path, ROOT)}: prepare essa qualidade também")
         data = open(path, "rb").read()
-        urls.append(f'  "/personagem/boneca-{q}.glb?v={hashlib.sha1(data).hexdigest()[:10]}",')
+        urls.append(f'  "/personagem/{name}-{q}.glb?v={hashlib.sha1(data).hexdigest()[:10]}",')
         sizes.append(f"{len(data) / 1e6:.1f}")
-    with open(os.path.join(ROOT, "src", "components", "avatar", "boneca-arquivo.ts"), "w") as f:
+    with open(os.path.join(ROOT, "src", "components", "avatar", f"{name}-arquivo.ts"), "w") as f:
         f.write(
-            "// gerado por scripts/boneca.py (não editar): endereços do modelo da personagem em cada qualidade\n"
+            f"// gerado por scripts/{name}.py (não editar): endereços do modelo {what} em cada qualidade\n"
             "// (baixa, média, alta), com a versão do conteúdo, e quanto cada um pesa (MB)\n"
-            "export const BONECA_URLS = [\n" + "\n".join(urls) + "\n] as const;\n"
-            f"export const BONECA_MB = [{', '.join(sizes)}] as const;\n"
+            f"export const {name.upper()}_URLS = [\n" + "\n".join(urls) + "\n] as const;\n"
+            f"export const {name.upper()}_MB = [{', '.join(sizes)}] as const;\n"
         )
 
 
@@ -2053,4 +2056,5 @@ def main():
     write_urls()
 
 
-main()
+if __name__ == "__main__":
+    main()

@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { AVATAR_DEFAULT, HAIR_COLORS, HAIR_LENGTHS, HEIGHT_MAX, HEIGHT_MIN, QUALITIES, heightCm, sameAvatar, type Avatar } from "@/lib/avatar";
 import { BONECA_MB } from "../avatar/boneca-arquivo";
+import { BONECO_MB } from "../avatar/boneco-arquivo";
 import { HAIR_RGB } from "../avatar/hair";
 import { AvatarStage, type Focus } from "../avatar/stage";
 
@@ -212,14 +213,10 @@ export function CharacterCreator({ initial, onClose, onSaved }: { initial: Avata
                 <Range value={a.height} max={HEIGHT_MAX - HEIGHT_MIN} onChange={(v) => set({ height: v })} lo={`${HEIGHT_MIN} cm`} hi={`${HEIGHT_MAX} cm`} label="Altura" />
               </Field>
               <p className="pf-cc-note">O barril ao lado tem 90 cm.</p>
-              {a.female && (
-                <>
-                  <Field label="Qualidade" value={`${BONECA_MB[a.quality]?.toLocaleString("pt-BR")} MB`}>
-                    <Seg value={a.quality} options={[...QUALITIES]} onChange={(v) => set({ quality: v })} />
-                  </Field>
-                  <p className="pf-cc-note">Mais qualidade, mais detalhes no corpo, no rosto e no cabelo, mas o modelo pesa mais para baixar e desenhar.</p>
-                </>
-              )}
+              <Field label="Qualidade" value={`${(a.female ? BONECA_MB : BONECO_MB)[a.quality]?.toLocaleString("pt-BR")} MB`}>
+                <Seg value={a.quality} options={[...QUALITIES]} onChange={(v) => set({ quality: v })} />
+              </Field>
+              <p className="pf-cc-note">Mais qualidade, mais detalhes no corpo, no rosto e no cabelo, mas o modelo pesa mais para baixar e desenhar.</p>
             </>
           )}
           {tab === "rosto" && (
@@ -241,9 +238,13 @@ export function CharacterCreator({ initial, onClose, onSaved }: { initial: Avata
                   ))}
                 </div>
               </Field>
-              <Field label="Tamanho do cabelo">
-                <Seg value={a.hairLength} options={[...HAIR_LENGTHS]} onChange={(v) => set({ hairLength: v })} />
-              </Field>
+              {a.female ? (
+                <Field label="Tamanho do cabelo">
+                  <Seg value={a.hairLength} options={[...HAIR_LENGTHS]} onChange={(v) => set({ hairLength: v })} />
+                </Field>
+              ) : (
+                <p className="pf-cc-note">O tamanho do cabelo muda na personagem feminina.</p>
+              )}
               <Field label="Olhos">
                 <Seg value={a.monolid ? 1 : 0} options={["Pálpebra dupla", "Monólidos"]} onChange={(v) => set({ monolid: v === 1 })} />
               </Field>

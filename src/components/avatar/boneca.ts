@@ -1,14 +1,18 @@
 /**
- * Personagem feminina: a boneca vitoriana (public/personagem/boneca-<qualidade>.glb, preparada por scripts/boneca.py),
- * em três qualidades (o mesmo modelo com 10, 40 e 100 mil triângulos e texturas de relevo maiores).
- *
- * O arquivo traz o corpo (pele e roupa), o cabelo separado, a nuca refeita (para o cabelo curto) e as orelhas de elfo,
- * todos com as mesmas deformações do editor (busto, cintura, quadril, coxas) como shape keys. Aqui:
+ * Os personagens feitos no Meshy, cada um em três qualidades (o mesmo modelo com 10, 30/40 e 100 mil triângulos e
+ * texturas de relevo maiores):
+ *   - feminino: a boneca vitoriana (public/personagem/boneca-<qualidade>.glb, preparada por scripts/boneca.py). O arquivo
+ *     traz o corpo (pele e roupa), o cabelo separado, a nuca refeita (para o cabelo curto) e as orelhas de elfo, todos
+ *     com as mesmas deformações do editor (busto, cintura, quadril, coxas) como shape keys;
+ *   - masculino: o boneco (public/personagem/boneco-<qualidade>.glb, preparado por scripts/boneco.py), uma malha só,
+ *     com o cabelo marcado por vértice (atributo _HAIR) e as deformações dos braços e das orelhas de elfo.
+ * Aqui:
  *   - as deformações são somadas na CPU e as normais recalculadas juntando os vértices repetidos nas costuras da
  *     textura (sem isso cada ilha da textura ganharia uma quina de luz);
- *   - o cabelo é cortado no shader pela altura de cada pixel na pose neutra (tamanho do cabelo), com as pontas
- *     desencontradas, e recolorido a partir do brilho da textura (o loiro é a textura original);
- *   - a íris (azul na textura) é recolorida pela cor escolhida, só perto dos olhos;
+ *   - o cabelo é cortado no shader pela altura de cada pixel na pose neutra (tamanho do cabelo, só na boneca), com as
+ *     pontas desencontradas, e recolorido a partir do brilho da textura (a cor da textura, loiro na boneca e preto no
+ *     boneco, fica como está; no boneco, só os pontos marcados que têm cara de cabelo, e a sobrancelha);
+ *   - a íris (azul na boneca, cinza no boneco) é recolorida pela cor escolhida, só perto dos olhos;
  *   - monólidos: a pálpebra de cima é desenhada mais baixa e sem o vinco, por cima da textura, a partir das curvas dos
  *     cílios medidas no preparo (a textura dos olhos é pequena: desenhada no shader, sai lisa em qualquer zoom).
  * Coordenadas do glTF: metros, y para cima, rosto para +z, pés em y = 0.
@@ -17,15 +21,23 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { avatarWeights, type Avatar } from "@/lib/avatar";
 import { BONECA_URLS } from "./boneca-arquivo";
+import { BONECO_URLS } from "./boneco-arquivo";
 import { HAIR_RGB } from "./hair";
 
 /** dados que o script de preparo grava em `extras` do nó "corpo" */
 interface Extras {
   altura: number;
-  /** olhos: centro (x, y, z), raio da região da íris, brilho médio da íris na textura (linear) e as pálpebras */
-  olhos?: { centros: [number, number, number][]; raio: number; brilho: number; palpebras?: Lid[] };
-  /** brilho médio do cabelo na textura (linear) */
-  cabelo?: { brilho: number; cor?: [number, number, number]; cortes: number[] };
+  /**
+   * olhos: centro (x, y, z), raio da região da íris, brilho médio da íris na textura (linear), a cor dela ("azul" na
+   * boneca, o padrão; "cinza" no boneco, cinza puxando para o verde) e as pálpebras
+   */
+  olhos?: { centros: [number, number, number][]; raio: number; brilho: number; iris?: "azul" | "cinza"; palpebras?: Lid[] };
+  /**
+   * cabelo: brilho e cor medianos na textura (linear), os cortes de cada tamanho (-1: não corta), a opção de cor que é
+   * a da textura (padrão 0, loiro) e a curva do brilho ao recolorir: expoente (padrão 1,15) e joelho (> 0 amacia os
+   * reflexos: um cabelo preto tem reflexos muitas vezes mais claros que ele)
+   */
+  cabelo?: { brilho: number; cor?: [number, number, number]; cortes: number[]; original?: number; expoente?: number; joelho?: number };
 }
 
 /**
@@ -43,16 +55,18 @@ interface Lid {
   pele: [number, number, number];
 }
 
-const loading = new Map<number, Promise<THREE.Group>>();
+const loading = new Map<string, Promise<THREE.Group>>();
 
-/** o arquivo de uma qualidade (0 baixa, 1 média, 2 alta), baixado uma vez só */
-export function loadBoneca(quality: number): Promise<THREE.Group> {
-  const q = Math.max(0, Math.min(BONECA_URLS.length - 1, Math.round(quality) || 0));
-  let p = loading.get(q);
+/** o arquivo de um sexo numa qualidade (0 baixa, 1 média, 2 alta), baixado uma vez só */
+export function loadDoll(female: boolean, quality: number): Promise<THREE.Group> {
+  const urls = female ? BONECA_URLS : BONECO_URLS;
+  const q = Math.max(0, Math.min(urls.length - 1, Math.round(quality) || 0));
+  const key = `${female ? "f" : "m"}${q}`;
+  let p = loading.get(key);
   if (!p) {
-    p = new GLTFLoader().loadAsync(BONECA_URLS[q]).then((g) => g.scene);
-    p.catch(() => loading.delete(q));
-    loading.set(q, p);
+    p = new GLTFLoader().loadAsync(urls[q]).then((g) => g.scene);
+    p.catch(() => loading.delete(key));
+    loading.set(key, p);
   }
   return p;
 }
@@ -142,7 +156,7 @@ class Part {
 
 const lin = (hex: number) => new THREE.Color(hex);
 
-/** cor do cabelo de cada opção (a primeira, loiro, é a da textura) */
+/** cor do cabelo de cada opção (a da textura fica como está: loiro na boneca, preto no boneco) */
 const HAIR_TINT = HAIR_RGB.map((h) => lin(h));
 
 /** pontas desencontradas e a linha do corte um pouco mais baixa nas costas (rest: posição neutra) */
@@ -157,6 +171,31 @@ float cutLine(vec3 p) {
 }
 `;
 
+/**
+ * Onde recolorir o cabelo do boneco (o cabelo está na mesma malha do corpo). vHair: 1 nas faces do cabelo (todas: as
+ * pontas das mechas têm a cor da pele pintada nelas), 0,5 em volta dele, onde só os pontos com cara de cabelo (escuros,
+ * ou cinzentos e não claros; a pele puxa para o rosa e é clara) mudam. Menos nos olhos (cílios e a pele deles,
+ * na superfície do rosto: as mechas da franja passam na frente); mais a sobrancelha, o escuro logo acima dos cílios. Os
+ * cílios e a sobrancelha vêm das pálpebras medidas (uLidS, uLidHigh). h: hsv do ponto.
+ */
+const HAIR_MASK_GLSL = /* glsl */ `
+float hairMask(vec3 h, vec3 p) {
+  int i = eyeOf(p);
+  vec3 st = eyeST(p, i);
+  vec4 S = uLidS[i];
+  float lt = dot(uLidHigh[i], vec3(st.x * st.x, st.x, 1.0));
+  float face = (1.0 - smoothstep(0.005, 0.009, st.z)) * smoothstep(-0.03, -0.022, st.z);
+  float eye = smoothstep(S.x - 0.006, S.x - 0.002, st.x) * (1.0 - smoothstep(S.y + 0.001, S.y + 0.004, st.x))
+    * smoothstep(-0.016, -0.012, st.y) * (1.0 - smoothstep(lt + 0.001, lt + 0.0025, st.y));
+  float brow = smoothstep(S.x - 0.014, S.x - 0.009, st.x) * (1.0 - smoothstep(S.y + 0.01, S.y + 0.015, st.x))
+    * smoothstep(lt + 0.0025, lt + 0.0035, st.y) * (1.0 - smoothstep(lt + 0.017, lt + 0.022, st.y));
+  float dark = 1.0 - smoothstep(0.22, 0.36, h.z);
+  float gray = (1.0 - smoothstep(0.12, 0.2, h.y)) * (1.0 - smoothstep(0.66, 0.8, h.z));
+  float hair = max(smoothstep(0.75, 0.95, vHair), smoothstep(0.2, 0.45, vHair) * max(dark, gray));
+  return max(hair * (1.0 - eye * face), brow * dark);
+}
+`;
+
 export class DollModel {
   readonly group = new THREE.Group();
   bodyHeight = 1.7;
@@ -168,6 +207,8 @@ export class DollModel {
     uHair: { value: new THREE.Color() },
     uHairMix: { value: 0 },
     uHairLum: { value: 0.3 },
+    uHairGamma: { value: 1.15 },
+    uHairKnee: { value: 0 },
     uHairBase: { value: new THREE.Color(0.5, 0.35, 0.15) },
     uHairline: { value: 9 },
     uIris: { value: new THREE.Color() },
@@ -184,7 +225,10 @@ export class DollModel {
     uLidSkin: { value: [new THREE.Color(), new THREE.Color()] },
   };
   private hairCuts = [-1, -1, -1, -1];
+  /** a opção de cor do cabelo que é a da textura */
+  private hairOriginal = 0;
   private hasLids = false;
+  private grayIris = false;
   private nape: THREE.Object3D | null = null;
   private ears: THREE.Object3D | null = null;
   private mats: THREE.Material[] = [];
@@ -204,6 +248,7 @@ export class DollModel {
       this.uni.uEyeR.value.set(...r);
       this.uni.uEyeRad.value = e.olhos.raio;
       this.uni.uIrisLum.value = e.olhos.brilho;
+      this.grayIris = e.olhos.iris === "cinza";
       this.eyeLevel = (l[1] + r[1]) / 2;
       const lids = e.olhos.palpebras;
       if (lids?.length === 2) {
@@ -222,17 +267,26 @@ export class DollModel {
       this.uni.uHairLum.value = e.cabelo.brilho;
       this.hairCuts = e.cabelo.cortes;
       if (e.cabelo.cor) this.uni.uHairBase.value.setRGB(...e.cabelo.cor);
+      this.hairOriginal = e.cabelo.original ?? 0;
+      if (e.cabelo.expoente) this.uni.uHairGamma.value = e.cabelo.expoente;
+      if (e.cabelo.joelho) this.uni.uHairKnee.value = e.cabelo.joelho;
       // (a linha do cabelo na nuca fica na altura do corte curto)
       if (e.cabelo.cortes[0] > 0) this.uni.uHairline.value = e.cabelo.cortes[0];
     }
     root.traverse((o) => {
       if (!(o instanceof THREE.Mesh)) return;
+      // (o atributo _HAIR do boneco chega como "_hair": renomeado, um nome com _ no começo não vai bem no shader)
+      const g = o.geometry as THREE.BufferGeometry;
+      if (g.attributes._hair) {
+        g.setAttribute("hairw", g.attributes._hair);
+        g.deleteAttribute("_hair");
+      }
       const part = new Part(o);
       this.parts.push(part);
       o.castShadow = true;
       o.receiveShadow = false;
       const kind = o.name.startsWith("cabelo") ? "hair" : o.name.startsWith("nuca") ? "nape" : o.name.startsWith("orelhas") ? "ears" : "body";
-      o.material = this.material(o.material as THREE.MeshStandardMaterial, kind);
+      o.material = this.material(o.material as THREE.MeshStandardMaterial, kind, !!g.attributes.hairw);
       if (kind === "hair") o.customDepthMaterial = this.depth();
     });
     this.nape = root.getObjectByName("nuca") ?? null;
@@ -240,9 +294,11 @@ export class DollModel {
     this.group.add(root);
   }
 
-  private material(src: THREE.MeshStandardMaterial, kind: "body" | "hair" | "nape" | "ears"): THREE.Material {
+  private material(src: THREE.MeshStandardMaterial, kind: "body" | "hair" | "nape" | "ears", hairAttr = false): THREE.Material {
     const m = src.clone();
     this.mats.push(m);
+    // HAIR_ATTR: o cabelo na mesma malha, marcado por vértice (boneco); IRIS_GRAY: a íris cinza da textura (boneco)
+    m.defines = { ...m.defines, ...(hairAttr ? { HAIR_ATTR: "" } : {}), ...(this.grayIris ? { IRIS_GRAY: "" } : {}) };
     if (kind === "hair") m.side = THREE.DoubleSide;
     // (o relevo segue a convenção do glTF, com o sinal que o GLTFLoader já acerta: o rosto tem as duas metades
     // espelhadas na textura, e com o verde invertido cada metade pegava a luz de um lado, uma emenda no meio do nariz
@@ -266,16 +322,34 @@ export class DollModel {
     m.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, u);
       sh.vertexShader = sh.vertexShader
-        .replace("#include <common>", "#include <common>\nattribute vec3 rest;\nvarying vec3 vRest;")
-        .replace("#include <begin_vertex>", "#include <begin_vertex>\nvRest = rest;");
+        .replace(
+          "#include <common>",
+          "#include <common>\nattribute vec3 rest;\nvarying vec3 vRest;\n#ifdef HAIR_ATTR\nattribute float hairw;\nvarying float vHair;\n#endif",
+        )
+        .replace("#include <begin_vertex>", "#include <begin_vertex>\nvRest = rest;\n#ifdef HAIR_ATTR\nvHair = hairw;\n#endif");
       let f = sh.fragmentShader.replace(
         "#include <common>",
         `#include <common>
 ${CUT_GLSL}
 uniform vec3 uHair, uHairBase, uIris, uEyeL, uEyeR;
-uniform float uHairMix, uHairLum, uIrisLum, uEyeRad, uMono, uHairline;
+uniform float uHairMix, uHairLum, uHairGamma, uHairKnee, uIrisLum, uEyeRad, uMono, uHairline;
 uniform vec4 uLidS[2];
 uniform vec3 uLidLow[2], uLidHigh[2], uLidLash[2], uLidSkin[2];
+const vec3 LUM = vec3(0.2126, 0.7152, 0.0722);
+// cabelo recolorido: a cor escolhida com o brilho da textura (os reflexos um pouco menos saturados)
+vec3 hairTint(vec3 rgb) {
+  float k = pow(dot(rgb, LUM) / uHairLum, uHairGamma);
+  if (uHairKnee > 0.0) k = k * (1.0 + uHairKnee) / (k + uHairKnee);
+  return mix(uHair * k, vec3(dot(uHair, LUM) * k), 0.25 * smoothstep(1.0, 2.0, k));
+}
+// o olho do lado de p (0: uEyeL) e p a partir do centro da íris: s para fora, t para cima, d para a frente
+int eyeOf(vec3 p) {
+  return (p.x > 0.0) == (uEyeL.x > 0.0) ? 0 : 1;
+}
+vec3 eyeST(vec3 p, int i) {
+  vec3 e = i == 0 ? uEyeL : uEyeR;
+  return vec3((p.x - e.x) * sign(e.x), p.y - e.y, p.z - e.z);
+}
 // monólido: pálpebra mais baixa (cílios redesenhados) e pele lisa no lugar do vinco
 vec3 monolid(vec3 rgb, vec3 p) {
   int i = (p.x > 0.0) == (uEyeL.x > 0.0) ? 0 : 1;
@@ -308,11 +382,12 @@ vec3 hsv(vec3 c) {
   float d = q.x - min(q.w, q.y);
   return vec3(abs(q.z + (q.w - q.y) / (6.0 * d + 1e-10)), d / (q.x + 1e-10), q.x);
 }
-`,
+${hairAttr ? `varying float vHair;\n${HAIR_MASK_GLSL}` : ""}`,
       );
       if (kind === "hair") {
         f = f.replace("void main() {", "void main() {\n  if (uCut > 0.0 && vRest.y < cutLine(vRest)) discard;");
       }
+
       if (kind === "body" || kind === "hair") {
         f = f.replace(
           "#include <map_fragment>",
@@ -321,23 +396,35 @@ vec3 hsv(vec3 c) {
 vec4 sampledDiffuseColor = texture2D(map, vMapUv);
 diffuseColor *= sampledDiffuseColor;
 {
-  // íris: azul na textura, perto dos olhos -> a cor escolhida com o mesmo brilho
+  vec3 base = diffuseColor.rgb;
+  vec3 h = hsv(pow(base, vec3(1.0 / 2.2)));
+  float lum = dot(base, LUM);
+  // íris, perto dos olhos -> a cor escolhida com o mesmo brilho
+#ifdef IRIS_GRAY
+  // cinza puxando para o verde (a pele puxa para o vermelho), nem preta (cílios, pupila) nem clara (o branco do olho),
+  // na superfície do olho (as mechas da franja passam na frente)
+  int i = eyeOf(vRest);
+  vec3 e = i == 0 ? uEyeL : uEyeR;
+  float near = (1.0 - smoothstep(uEyeRad * 0.8, uEyeRad, distance(vRest.xy, e.xy)))
+    * (1.0 - smoothstep(0.004, 0.007, vRest.z - e.z)) * smoothstep(-0.014, -0.01, vRest.z - e.z);
+  float green = max(smoothstep(0.14, 0.18, h.x) * (1.0 - smoothstep(0.54, 0.58, h.x)), 1.0 - smoothstep(0.015, 0.03, h.y));
+  float iris = near * green * smoothstep(0.13, 0.18, h.z) * (1.0 - smoothstep(0.72, 0.8, h.z)) * (1.0 - smoothstep(0.16, 0.22, h.y));
+#else
+  // azul
   float near = 1.0 - smoothstep(uEyeRad * 0.75, uEyeRad, min(distance(vRest, uEyeL), distance(vRest, uEyeR)));
-  vec3 h = hsv(pow(diffuseColor.rgb, vec3(1.0 / 2.2)));
-  float blue = smoothstep(0.45, 0.52, h.x) * (1.0 - smoothstep(0.7, 0.76, h.x)) * smoothstep(0.12, 0.3, h.y);
-  float lum = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
-  diffuseColor.rgb = mix(diffuseColor.rgb, uIris * (lum / uIrisLum), near * blue);
+  float iris = near * smoothstep(0.45, 0.52, h.x) * (1.0 - smoothstep(0.7, 0.76, h.x)) * smoothstep(0.12, 0.3, h.y);
+#endif
+  diffuseColor.rgb = mix(base, uIris * (lum / uIrisLum), iris);
+#ifdef HAIR_ATTR
+  diffuseColor.rgb = mix(diffuseColor.rgb, hairTint(base), uHairMix * hairMask(h, vRest) * (1.0 - iris));
+#endif
 }
 if (uMono > 0.5) diffuseColor.rgb = monolid(diffuseColor.rgb, vRest);`
             : /* glsl */ `
 vec4 sampledDiffuseColor = texture2D(map, vMapUv);
 diffuseColor *= sampledDiffuseColor;
 {
-  // cabelo: a cor escolhida com o brilho da textura (os reflexos um pouco menos saturados)
-  float lum = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
-  float k = pow(lum / uHairLum, 1.15);
-  vec3 tint = mix(uHair * k, vec3(dot(uHair, vec3(0.2126, 0.7152, 0.0722)) * k), 0.25 * smoothstep(1.0, 2.0, k));
-  diffuseColor.rgb = mix(diffuseColor.rgb, tint, uHairMix);
+  diffuseColor.rgb = mix(diffuseColor.rgb, hairTint(diffuseColor.rgb), uHairMix);
   // o avesso das mechas: no corte é a ponta delas, quase da cor do cabelo (bem escuro virava uma risca marrom); mais
   // para dentro, na sombra
   if (!gl_FrontFacing) diffuseColor.rgb *= uCut > 0.0 ? mix(0.78, 0.45, smoothstep(0.015, 0.07, vRest.y - cutLine(vRest))) : 0.45;
@@ -354,7 +441,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, mix(uHairBase, uHair, uHairMix) * 0.45,
       }
       sh.fragmentShader = f;
     };
-    m.customProgramCacheKey = () => `boneca-${kind}`;
+    m.customProgramCacheKey = () => `boneca-${kind}${hairAttr ? "-cabelo" : ""}${this.grayIris ? "-cinza" : ""}`;
     return m;
   }
 
@@ -388,7 +475,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, mix(uHairBase, uHair, uHairMix) * 0.45,
     u.uCut.value = cut;
     if (this.nape) this.nape.visible = cut > 0;
     if (this.ears) this.ears.visible = a.elf;
-    u.uHairMix.value = a.hairColor === 0 ? 0 : 1;
+    u.uHairMix.value = a.hairColor === this.hairOriginal ? 0 : 1;
     u.uHair.value.copy(HAIR_TINT[a.hairColor] ?? HAIR_TINT[0]);
     u.uIris.value.setRGB(a.iris[0] / 255, a.iris[1] / 255, a.iris[2] / 255, THREE.SRGBColorSpace);
     u.uMono.value = a.monolid && this.hasLids ? 1 : 0;
