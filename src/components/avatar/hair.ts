@@ -11,7 +11,8 @@ import type { Avatar } from "@/lib/avatar";
 import { CABELO_URL } from "./arquivos";
 import { magic } from "./corpo";
 
-export const HAIR_RGB = [0xb8904f, 0x4e321f, 0x15110e] as const;
+/** loiro, castanho, preto, ruivo (na ordem de HAIR_COLORS) */
+export const HAIR_RGB = [0xb8904f, 0x4e321f, 0x15110e, 0x9c3f1a] as const;
 /** variações de mecha lado a lado na textura (igual a scripts/cabelo.mts) */
 const VARIANTS = 4;
 

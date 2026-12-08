@@ -4,12 +4,22 @@
  */
 import * as THREE from "three";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
-import { heightCm, type Avatar } from "@/lib/avatar";
+import { heightCm, skinOf, type Avatar } from "@/lib/avatar";
 import { AvatarModel } from "./build";
+import { DollModel, loadDoll, type DollKind } from "./boneca";
 import { loadCorpo } from "./corpo";
 import { HairSet, loadHair } from "./hair";
 
 export type Focus = "corpo" | "rosto";
+
+/** o que o palco precisa de um personagem (os do Meshy, boneca.ts; a reserva do MakeHuman, build.ts) */
+interface Figure {
+  readonly group: THREE.Group;
+  bodyHeight: number;
+  eyeLevel: number;
+  update(a: Avatar): void;
+  dispose(): void;
+}
 
 interface Shot {
   target: THREE.Vector3;
@@ -61,7 +71,16 @@ export class AvatarStage {
   readonly renderer: THREE.WebGLRenderer;
   private scene = new THREE.Scene();
   private camera = new THREE.PerspectiveCamera(28, 1, 0.02, 60);
-  private model: AvatarModel | null = null;
+  /**
+   * o personagem à mostra e os já carregados: "m0".."m2" (masculino em cada qualidade), "f0".."f2" (feminino),
+   * "n0".."n2" (o visual Noite de gala) e "mh" (o do MakeHuman, a reserva de todos)
+   */
+  private model: Figure | null = null;
+  private figures = new Map<string, Promise<Figure>>();
+  private ready_ = new Set<string>();
+  private loaded: Figure[] = [];
+  private busy = false;
+  private onBusy?: (busy: boolean) => void;
   private pivot = new THREE.Group();
   private barrel = makeBarrel();
   private key: THREE.DirectionalLight;
@@ -80,14 +99,24 @@ export class AvatarStage {
   private disposed = false;
   /** enquadramento justo (retrato) ou com folga para os controles (editor) */
   private tight: boolean;
+  /** resolve quando o primeiro personagem pedido aparece (ou falha ao carregar) */
   ready: Promise<void>;
+  private settle!: { ok: () => void; fail: (e: unknown) => void };
 
   constructor(
     private host: HTMLElement,
-    opts: { interactive?: boolean; zoom?: boolean; barrel?: boolean; tight?: boolean } = {},
+    opts: {
+      interactive?: boolean;
+      zoom?: boolean;
+      barrel?: boolean;
+      tight?: boolean;
+      /** avisa quando começa e termina de carregar um personagem que ainda não estava pronto (outra qualidade) */
+      onBusy?: (busy: boolean) => void;
+    } = {},
   ) {
     const { interactive = true, zoom = true, barrel = true, tight = false } = opts;
     this.tight = tight;
+    this.onBusy = opts.onBusy;
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: "high-performance" });
     this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -139,17 +168,86 @@ export class AvatarStage {
     this.resize();
     if (interactive) this.bindInput(zoom);
 
-    this.ready = Promise.all([loadCorpo(), loadHair().catch((e) => (console.error("cabelo não carregou:", e), null))]).then(([corpo, hair]) => {
-      if (this.disposed) return;
-      this.model = new AvatarModel(corpo, new HairSet(hair));
-      this.pivot.add(this.model.group);
-      if (this.avatar) this.set(this.avatar);
-    });
+    this.ready = new Promise((ok, fail) => (this.settle = { ok, fail }));
+    this.ready.catch(() => {});
+  }
+
+  /** qual personagem mostra estas escolhas */
+  private keyOf(a: Avatar): string {
+    return `${a.female ? (skinOf(a) === 1 ? "n" : "f") : "m"}${a.quality}`;
+  }
+
+  /**
+   * carrega (uma vez) um personagem. Se o de uma qualidade não carregar, tenta a baixa; se nem ela, o visual volta a
+   * ser a boneca, e os outros, o do MakeHuman (um modelo que sabe ser masculino e feminino).
+   */
+  private figure(key: string): Promise<Figure> {
+    const kind = key[0] as DollKind;
+    const q = Number(key.slice(1));
+    const make =
+      key === "mh"
+        ? () =>
+            Promise.all([loadCorpo(), loadHair().catch((e) => (console.error("cabelo não carregou:", e), null))]).then(
+              ([corpo, hair]): Figure => new AvatarModel(corpo, new HairSet(hair)),
+            )
+        : () =>
+            loadDoll(kind, q)
+              .then((scene): Figure => new DollModel(scene))
+              .catch(
+                (e) => (
+                  console.error(`modelo ${key} (qualidade ${q}) não carregou:`, e),
+                  this.figure(q > 0 ? `${kind}0` : kind === "n" ? "f0" : "mh")
+                ),
+              );
+    let p = this.figures.get(key);
+    if (!p) {
+      p = make().then((fig) => {
+        this.ready_.add(key);
+        if (this.loaded.includes(fig)) return fig;
+        if (this.disposed) fig.dispose();
+        else this.loaded.push(fig);
+        return fig;
+      });
+      p.catch(() => this.figures.delete(key));
+      this.figures.set(key, p);
+    }
+    return p;
+  }
+
+  private setBusy(b: boolean) {
+    if (this.busy === b) return;
+    this.busy = b;
+    this.onBusy?.(b);
   }
 
   /** Aplica as escolhas (chamado a cada mudança de controle). */
   set(a: Avatar) {
     this.avatar = a;
+    const key = this.keyOf(a);
+    // (o primeiro carregamento tem o seu próprio aviso: o `ready`)
+    if (this.model && !this.ready_.has(key)) this.setBusy(true);
+    this.figure(key).then(
+      (fig) => {
+        // (pode ter mudado de novo enquanto carregava)
+        if (this.disposed || !this.avatar || this.keyOf(this.avatar) !== key) return;
+        this.setBusy(false);
+        if (this.model !== fig) {
+          if (this.model) this.pivot.remove(this.model.group);
+          this.model = fig;
+          this.pivot.add(fig.group);
+        }
+        this.show(this.avatar);
+        this.settle.ok();
+      },
+      (e) => {
+        console.error("personagem não carregou:", e);
+        if (this.avatar && this.keyOf(this.avatar) === key) this.setBusy(false);
+        this.settle.fail(e);
+      },
+    );
+  }
+
+  private show(a: Avatar) {
     if (!this.model) return;
     this.model.update(a);
     const s = heightCm(a) / 100 / this.model.bodyHeight;
@@ -281,7 +379,7 @@ export class AvatarStage {
     this.disposed = true;
     cancelAnimationFrame(this.raf);
     this.ro.disconnect();
-    this.model?.dispose();
+    for (const fig of this.loaded) fig.dispose();
     this.scene.traverse((o) => {
       if (o instanceof THREE.Mesh) {
         o.geometry.dispose();

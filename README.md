@@ -80,15 +80,71 @@ voltar para um banco externo (PostgreSQL).
 - **/perfil** (clique no retrato/nome no lobby): o nome é fixo; dá para trocar a senha (pede a atual e encerra as outras
   sessões abertas) e ver as colocações das últimas partidas, ranqueadas (com a variação de rating) e mesas comuns.
 - **Personagem** (só no PC): “Personalizar personagem” abre o editor 3D (three.js, carregado só quando abre). As escolhas
-  ficam em 15 bytes no banco (`User.avatar`, formato em `src/lib/avatar.ts`): sexo, altura (60–310 cm), cor e tamanho
-  do cabelo, olhos (pálpebra dupla/monólidos), cor da íris (RGB), orelhas (normais/élficas), braços (masculino) e busto,
-  quadril, cintura e coxas (feminino).
-- **Modelo**: corpo, roupa colante, olhos, cílios e os “targets” de forma vêm do [MakeHuman](https://github.com/makehumancommunity/makehuman)
+  ficam em 17 bytes no banco (`User.avatar`, formato em `src/lib/avatar.ts`; os perfis antigos têm 15 ou 16 e leem a
+  qualidade baixa e o visual normal): sexo, altura (60–310 cm), cor e tamanho do cabelo (loiro, castanho, preto ou
+  ruivo), olhos (pálpebra dupla/monólidos), cor da íris (RGB), orelhas (normais/élficas), braços (masculino), busto,
+  quadril, cintura e coxas (feminino), a qualidade do modelo 3D (baixa, média ou alta, na aba Geral) e o visual
+  (normal ou um liberado por código).
+- **Personagem feminina**: a boneca vitoriana comprada no Meshy, em três qualidades
+  (`public/personagem/boneca-baixa.glb` ~1,5 MB, `boneca-media.glb` ~3,4 MB e `boneca-alta.glb` ~6,1 MB: o mesmo modelo
+  com mais triângulos e texturas de relevo maiores; só a escolhida é baixada, e trocar mostra o aviso de carregando
+  até a outra chegar), preparadas por `scripts/boneca.py` a partir dos arquivos originais (malha única com corpo,
+  roupa e cabelo, em pose T, e uma textura). O script separa o cabelo pela cor da textura, tira o enfeite do lado
+  direito da cabeça (a rosa com o laço e as fitas; o do lado esquerdo fica: o buraco é tapado com cabelo, com a curva
+  da cabeça, e o enfeite e a sombra dele pintados na textura do cabelo em volta são repintados continuando os fios;
+  a textura do remendo e da faixa em volta dele é pintada achatada num plano, com o tom do cabelo em volta e os fios
+  de cima descendo até os de baixo, na cor, no relevo e na rugosidade),
+  baixa os braços (pose A), mede cintura, busto e pernas em fatias da malha (assim as deformações caem no mesmo
+  lugar nas três), cria as deformações do editor como shape keys (busto, cintura, quadril e coxas, para menos e para
+  mais), refaz o pescoço/ombros/alto das costas que o cabelo cobria (para os cabelos curto e médio: uma pele nova por
+  cima dos furos, que some em degradê sobre a pele em volta e esconde as sombras de cabelo pintadas na textura; a
+  beira dos furos e a da roupa que encosta nela vão para baixo dela, e as pontas de mecha soltas que estavam no corpo
+  passam para o cabelo), gera as orelhas de elfo e mede olhos, íris e pálpebras. No navegador
+  (`src/components/avatar/boneca.ts`) as deformações são somadas na CPU; o cabelo é cortado no shader pela altura (os
+  quatro tamanhos) e recolorido a partir do brilho da textura (loiro é a cor original); a íris azul da textura vira a
+  cor escolhida; nos monólidos a pálpebra é redesenhada mais baixa e sem o vinco. Se uma qualidade não carregar, volta
+  para a baixa; se nem ela, para a personagem do MakeHuman abaixo (só reserva).
+  - Para refazer: ponha os originais em `Modelo/` como `baixa.blend` (ou `.glb`), `media.glb` e `alta.glb` (ficam fora
+    do git — é um modelo pago e o repositório é público) e rode `python3.11 -I scripts/boneca.py` com o Blender como
+    módulo Python (`pip install bpy==4.4.0`, que pede Python 3.11), ou só algumas: `python3.11 -I scripts/boneca.py
+    media=Modelo/outro.glb` (também `blender -b -P scripts/boneca.py -- media=...`). O script grava os `.glb` e os
+    endereços com o hash (e o tamanho de cada um) em `src/components/avatar/boneca-arquivo.ts`.
+- **Personagem masculino**: o “Elias Thornwood” feito no Meshy, também em três qualidades
+  (`public/personagem/boneco-baixa.glb` ~1,0 MB, `boneco-media.glb` ~2,2 MB e `boneco-alta.glb` ~5,0 MB: 10, 30 e 100
+  mil triângulos), preparadas por `scripts/boneco.py` (que usa as partes comuns de `boneca.py`). O modelo vem numa
+  malha só, já com os braços para baixo; o cabelo fica nela (separado, ganharia uma quina de luz na linha do cabelo) e
+  é marcado por vértice (atributo `_HAIR`: as faces do cabelo, achadas pela cor da textura e crescidas até as pontas
+  das mechas, e uma volta em torno delas, onde só os pontos com cara de cabelo mudam). O script mede olhos (a íris é
+  cinza-esverdeada), cílios e pálpebras, e cria as shape keys dos braços (finos e fortes, medidos pela axila em
+  fatias da malha) e das orelhas de elfo. No navegador ele usa o mesmo código da boneca: o cabelo é recolorido (preto
+  é a cor original; os reflexos são amaciados para o loiro não ficar com riscas brancas), com as sobrancelhas; a íris,
+  os monólidos, a altura e os braços funcionam igual. O tamanho do cabelo não muda (o cabelo é esculpido na malha).
+  Se uma qualidade não carregar, volta para a baixa; se nem ela, para o personagem do MakeHuman abaixo.
+  - Para refazer: ponha os originais em `Modelo/` como `boneco-baixa.glb`, `boneco-media.glb` e `boneco-alta.glb`
+    (fora do git, como os da boneca) e rode `python3.11 -I scripts/boneco.py` (ou `qualidade=arquivo` para só
+    algumas). Grava os `.glb` e `src/components/avatar/boneco-arquivo.ts`.
+- **Códigos e visuais**: o botão “Código” (com a carta), ao lado de “Aleatório” e “Padrão” no editor, abre a mesma
+  carta do código de mesa, com 12 letras. Um código certo libera um visual (`SKINS` em `src/lib/avatar.ts`), que
+  aparece como “Visual” na aba Geral (dá para voltar ao normal) e continua com as outras escolhas (altura, cabelo,
+  olhos, corpo, qualidade). Os códigos não ficam escritos no repositório: `src/lib/codes.ts` guarda só o SHA-256 de
+  cada um (com um prefixo), conferido no navegador. Um visual de um sexo só vale para ele: no outro, volta ao normal.
+- **Visual “Noite de gala”** (feminino, liberado por código): vestido preto longo com correntes douradas, luvas e o
+  cabelo loiro comprido, feito no Meshy, em três qualidades (`public/personagem/noite-baixa.glb` ~1,3 MB,
+  `noite-media.glb` ~2,7 MB e `noite-alta.glb` ~5,7 MB), preparadas por `scripts/noite.py` com o preparo da boneca
+  (`boneca.bake`: braços, deformações, olhos, pálpebras e orelhas). O cabelo fica sempre comprido (embaixo dele o
+  modelo não tem as costas nem parte do colo, então não há os tamanhos de cabelo); as correntes do colo e o cordão
+  das costas, quase da cor do cabelo, ficam no corpo (pedaços finos e mais alaranjados, achados por ilha da textura),
+  e as pontas claras das mechas vão para o cabelo. Se uma qualidade não carregar, volta para a baixa; se nem ela,
+  para a boneca.
+  - Para refazer: ponha os originais em `Modelo/` como `noite-baixa.glb`, `noite-media.glb` e `noite-alta.glb` (fora
+    do git) e rode `python3.11 -I scripts/noite.py` (ou `qualidade=arquivo`). Grava os `.glb` e
+    `src/components/avatar/noite-arquivo.ts`.
+- **Modelo MakeHuman (reserva, se os do Meshy não carregarem)**: corpo, roupa colante, olhos, cílios e os “targets” de forma vêm do [MakeHuman](https://github.com/makehumancommunity/makehuman)
   (licença CC0). `npm run personagem` baixa esses arquivos (numa versão fixa do repositório), divide a roupa colante
   (tronco, mangas, calça, botas), gera os cabelos e grava tudo em `public/personagem/corpo.bin` e `cabelo.bin` (os
   endereços levam o hash do conteúdo, em `src/components/avatar/arquivos.ts`, para nunca ficar arquivo velho em cache).
   No navegador os controles só somam os targets (instantâneo).
-- **Roupa**: a feminina é um vestido de taverna (corpete vinho justo que marca a cintura, painel com cordão cruzado,
+- **Roupa** (MakeHuman, reserva): a feminina é um vestido de taverna (corpete vinho justo que marca a cintura, painel com cordão cruzado,
   chemise clara com faixa franzida e mangas bufantes, saia longa e rodada, aberta na frente sobre uma anágua de três
   babados, que sai do corpete sem costura aparente); a masculina, camisa creme de manga longa com gola em V amarrada,
   colete marrom aberto até o quadril, cinto de couro com fivela, bolsa e ponta pendurada, braçadeiras de couro com

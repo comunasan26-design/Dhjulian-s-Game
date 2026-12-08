@@ -52,3 +52,9 @@ next-env.d.ts
 
 # modelos brutos do Meshy (scripts/meshy.mts)
 /.meshy/
+
+# modelo 3D comprado (fonte da boneca, veja scripts/boneca.py): não vai para o repositório público
+/Modelo/*.blend
+/Modelo/*.blend1
+/Modelo/*.glb
+/Modelo/*.gltf
