@@ -8,6 +8,8 @@
  *   MESHY_API_KEY=... npx tsx scripts/sala3d.mts gerar [mesa] [cadeira] [livro]   (≈ 30 créditos cada)
  *   MESHY_API_KEY=... npx tsx scripts/sala3d.mts rig [f] [m] [n]           (5 do rigging + 3 por animação, cada)
  *   npx tsx scripts/sala3d.mts preparar                                     (sem créditos: grava public/sala3d/)
+ *   MESHY_API_KEY=... npx tsx scripts/sala3d.mts maos [f-joinha] [m-dedo]...  (≈ 42 créditos cada; antes e depois:
+ *                                                                           scripts/maos.py ref e preparar)
  *
  * Os arquivos brutos (e os ids das tarefas) ficam em .meshy/sala3d/ (fora do git); `preparar` reduz as texturas da
  * mesa e da cadeira, põe as duas em metros com os pés em y = 0, e dos personagens guarda só a malha com o
@@ -206,6 +208,64 @@ async function rig(kind: Kind) {
   await save(anim.result.animation_glb_url, path.join(RAW, `rig-${kind}.glb`));
 }
 
+// ------------------------------------------------------------------ mãos dos gestos
+
+/**
+ * Joinha e dedo do meio para a mão direita de cada personagem: a mão de hoje (as fotos de scripts/maos.py ref, de
+ * fora, de dentro e de frente) é o exemplo para o Meshy desenhar o gesto (imagem → imagem), e a imagem vira 3D. O
+ * resultado (.meshy/sala3d/maos/<tipo>-<gesto>.glb) é preparado para o jogo por scripts/maos.py preparar. Com o
+ * joinha do mesmo tipo já feito, o dedo usa a imagem dele como segundo exemplo (o dedo do boneco, que tinha vindo com
+ * o fundo cinza, foi refeito assim).
+ */
+const PELE: Record<Kind, string> = {
+  f: "the same very pale, slightly pink porcelain skin with soft pink shading in the creases",
+  m: "the same pale skin with light grey grime shading in the creases",
+  n: "the same glossy black satin glove covering the whole hand, with the same faceted low-poly look and soft highlights",
+};
+const PULSO: Record<Kind, string> = {
+  f: "bare wrist (skin) cut cleanly just above the wrist as a short round stump; no cuff, no fur, no bracelet, no sleeve",
+  m: "bare wrist (skin) cut cleanly just above the wrist as a short round stump; no leather cuff, no buckle, no sleeve",
+  n: "the black glove continues over the wrist, cut cleanly just above the wrist as a short round stump; no gold bracelet, no chain",
+};
+const GESTO = {
+  joinha:
+    "making a thumbs-up: the four fingers curled tightly into a fist, the thumb extended pointing straight up. Three-quarter view from the back of the hand and the thumb side, so the curled fingers and the raised thumb are clearly visible",
+  dedo: "making the middle finger gesture: the middle finger extended pointing straight up, the index, ring and little fingers folded down into the palm, the thumb folded over them. The back of the hand faces the camera at a slight three-quarter angle, so the raised middle finger and the folded fingers are clearly visible",
+} as const;
+type Gesto = keyof typeof GESTO;
+const MAOS = path.join(RAW, "maos");
+
+async function mao(kind: Kind, g: Gesto) {
+  const png = (f: string) => `data:image/png;base64,${readFileSync(path.join(MAOS, f)).toString("base64")}`;
+  const nome = `${kind}-${g}`;
+  const feito = existsSync(path.join(MAOS, `${kind}-joinha.png`)) && g === "dedo";
+  const refs = feito ? [`ref-${kind}-fora.png`, `${kind}-joinha.png`] : [`ref-${kind}-fora.png`, `ref-${kind}-dentro.png`, `ref-${kind}-frente.png`];
+  const exemplo = feito
+    ? "Use the hands in the reference images as the exact example: the first is the right hand of a 3D game character, the second is the same hand making a thumbs-up. Keep exactly the same hand: "
+    : "Use the hand in the reference images as the exact example: it is the right hand of a 3D game character. Keep the same character hand: ";
+  const prompt =
+    `${exemplo}${PELE[kind]}, the same smooth stylized-realistic 3D render look, the same slender proportions, finger shapes and nails. ` +
+    `Create a 3D render of this same RIGHT hand alone, ${GESTO[g]}. The hand ends at the ${PULSO[kind]}. ` +
+    "Centered, entire hand in frame, on a plain PURE WHITE background (#FFFFFF, not grey), soft even studio light, no shadow, no text.";
+  const img = await post("image-to-image", { ai_model: "gpt-image-2-5-sunburst", prompt, reference_image_urls: refs.map(png) });
+  keepIds("maos", { [`${nome}-imagem`]: img });
+  const pronta = await wait("image-to-image", img, `${nome} (imagem)`);
+  await save(pronta.image_urls[0], path.join(MAOS, `${nome}.png`));
+  const id = await post("image-to-3d", {
+    image_url: png(`${nome}.png`),
+    ai_model: "latest",
+    should_texture: true,
+    enable_pbr: false,
+    should_remesh: true,
+    topology: "triangle",
+    target_polycount: 12000,
+    symmetry_mode: "off",
+  });
+  keepIds("maos", { [`${nome}-3d`]: id });
+  const done = await wait("image-to-3d", id, nome);
+  await save(done.model_urls.glb, path.join(MAOS, `${nome}.glb`));
+}
+
 // ------------------------------------------------------------------ preparo para o jogo
 
 /** mesa/cadeira/livro: texturas menores, em metros, com o centro embaixo na origem e a altura dada (o livro já vem deitado) */
@@ -309,9 +369,18 @@ if (cmd === "gerar") await Promise.all((args.length ? args : Object.keys(REF)).m
 else if (cmd === "entrada")
   for (const k of (args.length ? args : Object.keys(ACTIONS)) as Kind[]) writeFileSync(path.join(RAW, `rig-entrada-${k}.glb`), await rigInput(k));
 else if (cmd === "rig") await Promise.all(((args.length ? args : Object.keys(ACTIONS)) as Kind[]).map(rig));
+else if (cmd === "maos") {
+  mkdirSync(MAOS, { recursive: true });
+  const todas = (Object.keys(ACTIONS) as Kind[]).flatMap((k) => (Object.keys(GESTO) as Gesto[]).map((g) => `${k}-${g}`));
+  // (o joinha antes do dedo do mesmo tipo: o dedo usa a imagem dele)
+  for (const n of (args.length ? args : todas).sort((a, b) => a[0].localeCompare(b[0]) || b.localeCompare(a))) {
+    const [k, g] = n.split("-") as [Kind, Gesto];
+    await mao(k, g);
+  }
+}
 else if (cmd === "preparar") {
   if (existsSync(path.join(RAW, "mesa.glb"))) await prepMovel("mesa", 0.78, 2048);
   if (existsSync(path.join(RAW, "cadeira.glb"))) await prepMovel("cadeira", 1.0, 512);
   if (existsSync(path.join(RAW, "livro.glb"))) await prepMovel("livro", 0.09, 512);
   for (const k of Object.keys(ACTIONS) as Kind[]) if (existsSync(path.join(RAW, `rig-${k}.glb`))) prepRig(k);
-} else console.log("uso: sala3d.mts gerar|rig|preparar [nomes]");
+} else console.log("uso: sala3d.mts gerar|rig|maos|preparar [nomes]");

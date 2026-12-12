@@ -205,16 +205,32 @@ quando outra pessoa chega, e uma partida que ficou sem ninguém volta para a sal
   sentado, palmas sentado, joinha sentado) vêm do rigging do Meshy feito sobre os modelos do editor; no jogo os pesos
   do esqueleto são passados para o modelo do editor, que continua com as escolhas do jogador (altura, cabelo, olhos,
   corpo). Sentado, ninguém se mexe à toa (um quadro parado de "sentado") e as mãos ficam apoiadas na beirada da mesa
-  (IK; quem não alcança, nas coxas).
+  (IK; quem não alcança, nas coxas). Os emotes sentado mexem só da cintura para cima (cópias dos clipes só com a
+  coluna, a cabeça e os braços): as pernas ficam na cadeira.
+- **Móveis sólidos** (`solido.ts`): a mesa e a cadeira (com a pilha de livros de quem tem, num sólido só) viram campos
+  de distância com sinal (a superfície em pontos dos triângulos, o lado de fora achado a partir da borda da grade e a
+  distância exata em cada célula de 1 a 1,5 cm). Com eles:
+  - a cadeira para antes de as coxas e os joelhos encostarem na mesa, e o quadril desce até as nádegas encostarem no
+    assento (ou nos livros), já virado para a mesa;
+  - depois da animação de cada quadro, as mãos, os antebraços e os pés que entram num móvel saem dele (IK de dois
+    ossos; o pé sai pela soma de todos os pontos que entram, não só o mais fundo, e sentado o joelho abre em vez de
+    levantar a perna) e os pés ficam em cima do chão. Os giros por cima do clipe voltam no começo do quadro seguinte
+    (o mixer só reescreve um osso quando o clipe muda: numa pose parada eles somariam);
+  - no shader do personagem, cada vértice (pele, roupa e cabelo) que ainda fica dentro da mesa, da própria cadeira ou
+    do chão sai pela superfície mais perto (os campos vão em texturas 3D): a coxa encosta no assento em vez de entrar.
+- **Vestido de pano** (`pano.ts`): as saias da boneca e da Noite de gala são um pano simulado (partículas a cada
+  3,5 cm, presas ao esqueleto perto das pernas e cada vez mais soltas para baixo e para longe delas, com gravidade, as
+  pernas por dentro e os móveis e o chão por fora). Sentada, a saia fica em cima do assento e cai pela frente e pelos
+  lados até o chão; arrastando a cadeira, ela dobra sobre a madeira. Quem já chega sentado tem o pano caindo de cima,
+  devagar, no primeiro quadro. Parada, a simulação para. Na placa de vídeo, cada vértice da saia segue as 3 partículas
+  mais perto (uma textura com o deslocamento, a normal e a posição delas).
 - **Sem atravessar a cadeira**: andando e virando na frente da cadeira a pessoa fica com folga (de lado os pés iam
-  para baixo do assento) e para no começo de "sentar", com os pés lado a lado. A roupa (as saias, sentada) não
-  atravessa a própria cadeira: no shader do modelo, o que fica logo abaixo do assento sobe para ele e o que entra mais
-  fundo na cadeira (assento, encosto, livros) não é desenhado, então o pano fica no assento e cai pelos lados.
+  para baixo do assento) e para no começo de "sentar", com os pés lado a lado.
 - **Entrada** (`cena.ts`): cada um começa em pé longe da sua cadeira (puxada para trás), anda pelo vão entre a sua
   cadeira e a da esquerda (cada vão é de uma pessoa só) até a frente dela, vira para a mesa e senta (quem é baixinho
   põe as mãos no assento e sobe nos livros); depois arrasta a cadeira até a mesa em pulinhos, com as mãos no assento,
-  até a barriga ficar a um palmo da beirada. Ninguém atravessa a mesa, as cadeiras ou os outros. A câmera gira em volta da mesa e depois vai
-  para os seus olhos ("Pular" adianta; quem volta para a sala depois de 30 s já encontra todos sentados).
+  até a barriga ficar a um palmo da beirada. Ninguém atravessa a mesa, as cadeiras ou os outros. A câmera gira em
+  volta da mesa e depois vai para os seus olhos ("Pular" adianta; quem volta para a sala depois de 30 s já encontra todos sentados).
 - **Cartas** (`cartas.ts`): caixas finas com a frente desenhada num canvas (moldura de metal, arte, textos) e o verso
   do baralho. As cartas da mão ficam em leque embaixo da tela (desenhadas por cima de tudo); arraste uma até a mesa
   (ela cai onde você soltar, por cima do que estiver embaixo) ou toque nela para jogar num lugar livre na sua frente.
@@ -227,9 +243,10 @@ quando outra pessoa chega, e uma partida que ficou sem ninguém volta para a sal
   mão leva o leque até lá; tocar no montinho, comprar ou o mesmo botão pega de volta) e **Emotes**: dedo do meio,
   joinha e bater palmas. Os outros veem (o servidor guarda os últimos emotes). Um emote só usa uma mão vazia: as palmas
   precisam das duas, então as cartas vão para a mesa antes e voltam depois. O rig não tem ossos dos dedos (e a mão do
-  modelo tem os dedos colados): no joinha e no dedo do meio a mão direita é trocada por uma mão feita de cápsulas,
-  com a cor da pele tirada da textura, enquanto o braço está no alto. O Meshy não tem animação de dedo do meio: ele
-  usa o mesmo movimento de braço do joinha.
+  modelo tem os dedos colados): no joinha e no dedo do meio a mão direita é trocada, enquanto o braço está no alto, por
+  uma mão modelada no Meshy a partir da mão de cada personagem (`public/sala3d/mao-<tipo>-<gesto>.glb`: a mesma pele,
+  ou a luva preta da Noite de gala, o mesmo jeito e as mesmas proporções); o punho e a pulseira do personagem ficam e
+  cobrem a emenda. O Meshy não tem animação de dedo do meio: ele usa o mesmo movimento de braço do joinha.
 
 Para gerar os modelos de novo (créditos do Meshy: ≈ 30 por móvel; por personagem, 5 do rigging + 3 por animação):
 
@@ -247,6 +264,27 @@ npx tsx scripts/sala3d.mts preparar
 
 Os arquivos brutos ficam em `.meshy/sala3d/` (fora do git); `preparar` grava `public/sala3d/` (mesa, cadeira, livro
 e, de cada personagem, só a malha com o esqueleto e as animações).
+
+As mãos dos gestos (≈ 42 créditos cada: imagem → imagem e imagem → 3D). Primeiro, fotos da mão direita de hoje de cada
+personagem, de quatro lados (com o Blender como módulo do Python, `python3.11 -m pip install bpy==4.4.0`):
+
+```bash
+python3.11 -I scripts/maos.py ref
+```
+
+O Meshy desenha cada gesto com essas fotos de exemplo e faz o 3D (o dedo do meio usa também a imagem do joinha do
+mesmo personagem):
+
+```bash
+MESHY_API_KEY=... npx tsx scripts/sala3d.mts maos
+```
+
+E o preparo: o pulso no eixo do antebraço, o tamanho da mão do personagem, a cor e a aspereza da pele dele e menos
+triângulos (`public/sala3d/mao-*.glb`):
+
+```bash
+python3.11 -I scripts/maos.py preparar
+```
 
 ## Carregamento das páginas
 
