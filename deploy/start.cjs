@@ -35,6 +35,11 @@ const built = fs.existsSync(path.join(".next", "BUILD_ID")) && fs.existsSync(sta
 if (!built) {
   // código novo pode trazer dependências novas
   run(npm, ["install", "--include=dev", "--no-audit", "--no-fund"]);
+  // O Turbopack abre linhas e processos de Node (para o loader do Tailwind) por núcleo, e dentro do container ele vê
+  // os núcleos da máquina inteira: com mais núcleos, mais memória (com 4, ~1,5 GB; com muitos, passa de 2 GB e o
+  // painel mata a compilação). Com 1 fica em ~1,25 GB em qualquer máquina e demora uns 15 s a mais. Para usar mais
+  // núcleos (com RAM sobrando), defina TURBO_TASKS_AVAILABLE_PARALLELISM no painel.
+  process.env.TURBO_TASKS_AVAILABLE_PARALLELISM ||= "1";
   run(npm, ["run", "build"]);
   fs.writeFileSync(stampFile, version);
 } else console.log("\nCódigo sem mudanças: usando a compilação anterior.");
