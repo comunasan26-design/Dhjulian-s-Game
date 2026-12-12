@@ -3,7 +3,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { engine } from "@/lib/audio/sound";
 import { skillName } from "../SkillSelect";
-import { Icon, PosterEmblem, Quill, Sinete, Torn, WaxSeal } from "./Art";
+import { Icon, PosterEmblem, Quill, Torn, WaxSeal } from "./Art";
+import { Sinete3D } from "./Sinete3D";
 import { hashSeed } from "./art";
 
 type Vp = { w: number; h: number };
@@ -397,7 +398,7 @@ export function LetterDialog({
           </div>
           <div className="tv-sinwrap">
             <button type="button" className="tv-sinete-btn" onClick={() => void stamp()} disabled={!ready} aria-label={L.stamp} title={ready ? "Carimbar o selo" : "Escreva o código primeiro"} />
-            <Sinete className={`tv-sinete ${pressing ? "stamping" : phase === "sent" || phase === "bad" ? "done" : ""}`} />
+            <Sinete3D className={`tv-sinete ${pressing ? "stamping" : phase === "sent" || phase === "bad" ? "done" : ""}`} />
           </div>
         </div>
       </div>

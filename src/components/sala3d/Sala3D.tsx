@@ -3,9 +3,19 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { useVeilHold } from "@/components/PageVeil";
-import type { Mesa3DAction, Mesa3DView } from "@/game/mesa3d";
+import type { Emote, Mesa3DAction, Mesa3DView } from "@/game/mesa3d";
 import { SALA_DEBUG } from "./codigo";
 import type { Fase, Sala3D as Cena } from "./cena";
+
+const BOTAO =
+  "pointer-events-auto rounded-md border border-[#d9a441]/60 bg-black/60 px-3 py-2 font-[family-name:var(--font-display)] text-sm text-[#f1c86b] shadow-lg backdrop-blur-sm hover:bg-black/75 disabled:opacity-60";
+
+/** os emotes (as palmas usam as duas mãos: as cartas vão para a mesa e voltam depois) */
+const EMOTES: [Emote, string, string][] = [
+  ["dedo", "🖕", "Dedo do meio"],
+  ["joinha", "👍", "Joinha"],
+  ["palmas", "👏", "Bater palmas"],
+];
 
 /** Sala de depuração 3D (código 00000): a cena (cena.ts) com a mesa vinda do servidor e os botões por cima dela. */
 export function Sala3D({
@@ -30,6 +40,10 @@ export function Sala3D({
   const [dica, setDica] = useState(true);
   const [prog, setProg] = useState(0);
   const [saindo, setSaindo] = useState(false);
+  // as suas cartas no montinho da mesa, o emote que está sendo feito e o menu deles aberto
+  const [naMesa, setNaMesa] = useState(() => !!mesa.seats.find((s) => s.id === meId)?.maoNaMesa);
+  const [emote, setEmote] = useState<Emote | null>(null);
+  const [menu, setMenu] = useState(false);
   useVeilHold(fase === "carregando" && !erro);
 
   useEffect(() => {
@@ -47,6 +61,8 @@ export function Sala3D({
         s = new Sala3D(canvas.current, meId, ultima.current, {
           fase: (f) => alive && setFase(f),
           progresso: (feito, total) => alive && setProg(feito / total),
+          mao: (v) => alive && setNaMesa(v),
+          emote: (e) => alive && setEmote(e),
           acao: act3d,
         });
         cena.current = s;
@@ -112,8 +128,44 @@ export function Sala3D({
           className="absolute left-1/2 top-14 max-w-[min(92vw,640px)] -translate-x-1/2 rounded-md bg-black/60 px-4 py-2 text-center font-[family-name:var(--font-display)] text-[13px] leading-snug text-[#f1dcb4] shadow-lg backdrop-blur-sm sm:top-16"
         >
           Arraste uma carta até a mesa, ou toque nela para jogar na sua frente · toque num monte para comprar · toque
-          numa carta da mesa para pegar de volta · arraste o fundo para olhar em volta
+          numa carta da mesa para pegar de volta · arraste o fundo para olhar em volta · embaixo à esquerda: cartas na mesa e emotes
         </button>
+      )}
+      {fase === "jogo" && (
+        <div className="absolute bottom-3 left-3 flex flex-col items-start gap-2 sm:bottom-4 sm:left-4">
+          {menu && (
+            <div className="flex flex-col gap-1 rounded-md border border-[#d9a441]/40 bg-black/70 p-1.5 shadow-lg backdrop-blur-sm">
+              {EMOTES.map(([e, icone, nome]) => (
+                <button
+                  key={e}
+                  type="button"
+                  disabled={!!emote}
+                  onClick={() => {
+                    setMenu(false);
+                    cena.current?.emote(e);
+                  }}
+                  className="flex items-center gap-2 rounded px-3 py-1.5 text-left font-[family-name:var(--font-display)] text-sm text-[#f1dcb4] hover:bg-white/10 disabled:opacity-50"
+                >
+                  <span className="text-lg leading-none">{icone}</span>
+                  {nome}
+                </button>
+              ))}
+            </div>
+          )}
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={() => cena.current?.maoNaMesa()}
+              className={BOTAO}
+              title={naMesa ? "Pegar as cartas do montinho na mesa" : "Deixar as cartas da mão num montinho na mesa"}
+            >
+              {naMesa ? "Pegar as cartas" : "Cartas na mesa"}
+            </button>
+            <button type="button" onClick={() => setMenu((m) => !m)} className={BOTAO} aria-expanded={menu} disabled={!!emote}>
+              Emotes {menu ? "▾" : "▴"}
+            </button>
+          </div>
+        </div>
       )}
       {fase === "entrada" && (
         <button

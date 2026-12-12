@@ -165,6 +165,8 @@ O selo de cera da ranqueada, o sinete e os rolos do pergaminho do Salão dos Her
 
 - **Selo** (`selo3d.ts`): o sinete desce no hover; ao clicar ele carimba e as espadas cruzadas com o texto em anel
   aparecem afundadas na cera no instante do impacto.
+- **Cartas de código** (`Sinete3D.tsx`): na carta de encontrar sala e na do código de skin, o sinete que carimba é o
+  mesmo modelo 3D, em pé num canvas pequeno; o movimento continua no CSS e a cera é a de sempre.
 - **Pergaminho** (`rolo3d.ts`): o papel é uma malha que se enrola no rolo de baixo. Clicar fecha e abre o pergaminho,
   com o rolo girando pela mesa, e a escolha fica salva no navegador. O ranking é desenhado numa textura (fonte gótica e
   moedas de posição).
@@ -191,7 +193,7 @@ primeiro é o anfitrião, os outros entram com o mesmo código antes de começar
 e chama bots, como numa mesa comum. A sala não aparece na lista de mesas abertas; quem sumiu há mais de 30 s sai dela
 quando outra pessoa chega, e uma partida que ficou sem ninguém volta para a sala de espera. Arquivos em
 `src/components/sala3d/` (a cena), `src/game/mesa3d.ts` (o estado da mesa e os bots, no servidor) e a rota
-`/api/rooms/[code]/mesa3d` (jogar, pegar de volta, comprar).
+`/api/rooms/[code]/mesa3d` (jogar, pegar de volta, comprar, pôr a mão na mesa, emote).
 
 - **Mesa, cadeira e livro**: gerados no Meshy (multi-imagem → 3D) a partir das folhas de referência em
   `scripts/sala3d/`.
@@ -200,18 +202,34 @@ quando outra pessoa chega, e uma partida que ficou sem ninguém volta para a sal
   sentar.
 - **Personagens** (`rig.ts`): todos com o personagem do perfil (os bots com aparência sorteada no servidor, igual para
   todos), na qualidade escolhida por quem está vendo. O esqueleto e as animações (andar, parado, de pé até sentado,
-  sentado) vêm do rigging do Meshy feito sobre os modelos do editor; no jogo os pesos do esqueleto são passados para o
-  modelo do editor, que continua com as escolhas do jogador (altura, cabelo, olhos, corpo).
+  sentado, palmas sentado, joinha sentado) vêm do rigging do Meshy feito sobre os modelos do editor; no jogo os pesos
+  do esqueleto são passados para o modelo do editor, que continua com as escolhas do jogador (altura, cabelo, olhos,
+  corpo). Sentado, ninguém se mexe à toa (um quadro parado de "sentado") e as mãos ficam apoiadas na beirada da mesa
+  (IK; quem não alcança, nas coxas).
+- **Sem atravessar a cadeira**: andando e virando na frente da cadeira a pessoa fica com folga (de lado os pés iam
+  para baixo do assento) e para no começo de "sentar", com os pés lado a lado. A roupa (as saias, sentada) não
+  atravessa a própria cadeira: no shader do modelo, o que fica logo abaixo do assento sobe para ele e o que entra mais
+  fundo na cadeira (assento, encosto, livros) não é desenhado, então o pano fica no assento e cai pelos lados.
 - **Entrada** (`cena.ts`): cada um começa em pé longe da sua cadeira (puxada para trás), anda pelo vão entre a sua
-  cadeira e a da esquerda (cada vão é de uma pessoa só) até a frente dela, vira para a mesa e senta; a cadeira desliza
-  para perto da mesa. Ninguém atravessa a mesa, as cadeiras ou os outros. A câmera gira em volta da mesa e depois vai
+  cadeira e a da esquerda (cada vão é de uma pessoa só) até a frente dela, vira para a mesa e senta (quem é baixinho
+  põe as mãos no assento e sobe nos livros); depois arrasta a cadeira até a mesa em pulinhos, com as mãos no assento,
+  até a barriga ficar a um palmo da beirada. Ninguém atravessa a mesa, as cadeiras ou os outros. A câmera gira em volta da mesa e depois vai
   para os seus olhos ("Pular" adianta; quem volta para a sala depois de 30 s já encontra todos sentados).
 - **Cartas** (`cartas.ts`): caixas finas com a frente desenhada num canvas (moldura de metal, arte, textos) e o verso
   do baralho. As cartas da mão ficam em leque embaixo da tela (desenhadas por cima de tudo); arraste uma até a mesa
   (ela cai onde você soltar, por cima do que estiver embaixo) ou toque nela para jogar num lugar livre na sua frente.
   Toque num monte para comprar e numa carta da mesa para pegá-la de volta; arrastar fora das cartas olha em volta.
   Tudo vai para o servidor e os outros veem; quando outra pessoa (ou um bot) joga, o braço dela leva a carta até a
-  mesa (IK de dois ossos por cima da animação). Os bots só põem cartas na mesa, sem gestos aleatórios.
+  mesa (IK de dois ossos por cima da animação). Os bots põem cartas na mesa e às vezes batem palmas ou fazem joinha.
+- **Primeira pessoa**: do seu personagem só aparecem os antebraços e as mãos (o resto some no shader); a mão
+  esquerda segura o leque das cartas e a direita fica na mesa. Os outros seguram um leque com o verso das cartas.
+- **Botões** (embaixo à esquerda): **Cartas na mesa** deixa a mão num montinho virado para baixo na sua frente (a
+  mão leva o leque até lá; tocar no montinho, comprar ou o mesmo botão pega de volta) e **Emotes**: dedo do meio,
+  joinha e bater palmas. Os outros veem (o servidor guarda os últimos emotes). Um emote só usa uma mão vazia: as palmas
+  precisam das duas, então as cartas vão para a mesa antes e voltam depois. O rig não tem ossos dos dedos (e a mão do
+  modelo tem os dedos colados): no joinha e no dedo do meio a mão direita é trocada por uma mão feita de cápsulas,
+  com a cor da pele tirada da textura, enquanto o braço está no alto. O Meshy não tem animação de dedo do meio: ele
+  usa o mesmo movimento de braço do joinha.
 
 Para gerar os modelos de novo (créditos do Meshy: ≈ 30 por móvel; por personagem, 5 do rigging + 3 por animação):
 

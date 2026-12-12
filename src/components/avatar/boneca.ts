@@ -176,6 +176,55 @@ float cutLine(vec3 p) {
 }
 `;
 
+/** quanto do vértice segue os ossos de uBraco (só no personagem com esqueleto, na sala 3D) */
+const BRACO_GLSL = /* glsl */ `
+vBraco = 0.0;
+vSemMao = 0.0;
+#ifdef USE_SKINNING
+for (int k = 0; k < 4; k++) {
+  if (any(equal(vec4(skinIndex[k]), uBraco))) vBraco += skinWeight[k];
+  if (any(equal(vec2(skinIndex[k]), uSemMao))) vSemMao += skinWeight[k];
+}
+#endif`;
+
+/**
+ * A roupa não atravessa a cadeira (as saias, sentada): depois do esqueleto, cada vértice dentro de uma das caixas
+ * (no mundo: uCaixa leva para o espaço da caixa, de meia-medida uCaixaH; uCaixaI volta) logo abaixo do tampo sobe
+ * para ele, e o que fica mais fundo some (no fragmento). Assim o pano fica em cima do assento e cai pelos lados e pela
+ * frente dele, e embaixo do assento não aparece nada.
+ */
+const CAIXA_GLSL = /* glsl */ `
+#ifdef USE_SKINNING
+{
+  vec3 w = (modelMatrix * vec4(transformed, 1.0)).xyz;
+  bool mexeu = false;
+  for (int i = 0; i < 3; i++) {
+    vec3 h = uCaixaH[i];
+    if (h.x <= 0.0) continue;
+    vec3 p = (uCaixa[i] * vec4(w, 1.0)).xyz;
+    vec3 d = h - abs(p);
+    if (d.x <= 0.0 || d.y <= 0.0 || d.z <= 0.0) continue;
+    if (d.y >= 0.12 || p.y <= 0.0) continue;
+    p.y = h.y;
+    w = (uCaixaI[i] * vec4(p, 1.0)).xyz;
+    mexeu = true;
+  }
+  if (mexeu) transformed = (inverse(modelMatrix) * vec4(w, 1.0)).xyz;
+  vMundo = w;
+}
+#else
+vMundo = (modelMatrix * vec4(transformed, 1.0)).xyz;
+#endif`;
+
+/** e o que ficou mais fundo dentro de uma caixa (a saia embaixo do assento) não aparece */
+const CAIXA_FRAG_GLSL = /* glsl */ `
+for (int i = 0; i < 3; i++) {
+  vec3 h = uCaixaH[i];
+  if (h.x <= 0.0) continue;
+  vec3 p = (uCaixa[i] * vec4(vMundo, 1.0)).xyz;
+  if (all(lessThan(abs(p), h - vec3(0.004, 0.012, 0.004)))) discard;
+}`;
+
 /**
  * Onde recolorir o cabelo do boneco (o cabelo está na mesma malha do corpo). vHair: 1 nas faces do cabelo (todas: as
  * pontas das mechas têm a cor da pele pintada nelas), 0,5 em volta dele, onde só os pontos com cara de cabelo (escuros,
@@ -209,6 +258,16 @@ export class DollModel {
   private extras: Extras;
   private uni = {
     uCut: { value: -1 },
+    /** primeira pessoa: some tudo acima desta altura (posição neutra; -1, nada) */
+    uTopo: { value: -1 },
+    /** e o que fica mesmo acima dela: os vértices desses ossos (antebraços e mãos; índices do esqueleto) */
+    uBraco: { value: new THREE.Vector4(-1, -1, -1, -1) },
+    /** mãos trocadas por outra malha (num gesto): os vértices desses ossos somem */
+    uSemMao: { value: new THREE.Vector2(-1, -1) },
+    /** caixas sólidas (a cadeira de quem senta): o que entra nelas sai pela face mais perto (menos por baixo) */
+    uCaixa: { value: [new THREE.Matrix4(), new THREE.Matrix4(), new THREE.Matrix4()] },
+    uCaixaI: { value: [new THREE.Matrix4(), new THREE.Matrix4(), new THREE.Matrix4()] },
+    uCaixaH: { value: [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()] },
     uHair: { value: new THREE.Color() },
     uHairMix: { value: 0 },
     uHairLum: { value: 0.3 },
@@ -329,14 +388,20 @@ export class DollModel {
       sh.vertexShader = sh.vertexShader
         .replace(
           "#include <common>",
-          "#include <common>\nattribute vec3 rest;\nvarying vec3 vRest;\n#ifdef HAIR_ATTR\nattribute float hairw;\nvarying float vHair;\n#endif",
+          "#include <common>\nattribute vec3 rest;\nvarying vec3 vRest;\nuniform vec4 uBraco;\nuniform vec2 uSemMao;\nuniform mat4 uCaixa[3], uCaixaI[3];\nuniform vec3 uCaixaH[3];\nvarying vec3 vMundo;\nvarying float vBraco, vSemMao;\n#ifdef HAIR_ATTR\nattribute float hairw;\nvarying float vHair;\n#endif",
         )
-        .replace("#include <begin_vertex>", "#include <begin_vertex>\nvRest = rest;\n#ifdef HAIR_ATTR\nvHair = hairw;\n#endif");
+        .replace("#include <begin_vertex>", `#include <begin_vertex>\nvRest = rest;\n${BRACO_GLSL}\n#ifdef HAIR_ATTR\nvHair = hairw;\n#endif`)
+        .replace("#include <skinning_vertex>", `#include <skinning_vertex>\n${CAIXA_GLSL}`);
       let f = sh.fragmentShader.replace(
         "#include <common>",
         `#include <common>
 ${CUT_GLSL}
 uniform vec3 uHair, uHairBase, uIris, uEyeL, uEyeR;
+uniform float uTopo;
+varying float vBraco, vSemMao;
+varying vec3 vMundo;
+uniform mat4 uCaixa[3];
+uniform vec3 uCaixaH[3];
 uniform float uHairMix, uHairLum, uHairGamma, uHairKnee, uIrisLum, uEyeRad, uMono, uHairline;
 uniform vec4 uLidS[2];
 uniform vec3 uLidLow[2], uLidHigh[2], uLidLash[2], uLidSkin[2];
@@ -444,6 +509,7 @@ diffuseColor *= sampledDiffuseColor;
 diffuseColor.rgb = mix(diffuseColor.rgb, mix(uHairBase, uHair, uHairMix) * 0.45, smoothstep(uHairline - 0.03, uHairline + 0.006, vRest.y));`,
         );
       }
+      f = f.replace("void main() {", `void main() {\n  if ((uTopo > 0.0 && vRest.y > uTopo && vBraco < 0.5) || vSemMao > 0.5) discard;\n${CAIXA_FRAG_GLSL}`);
       sh.fragmentShader = f;
     };
     m.customProgramCacheKey = () => `boneca-${kind}${hairAttr ? "-cabelo" : ""}${this.grayIris ? "-cinza" : ""}`;
@@ -484,6 +550,35 @@ diffuseColor.rgb = mix(diffuseColor.rgb, mix(uHairBase, uHair, uHairMix) * 0.45,
     u.uHair.value.copy(HAIR_TINT[a.hairColor] ?? HAIR_TINT[0]);
     u.uIris.value.setRGB(a.iris[0] / 255, a.iris[1] / 255, a.iris[2] / 255, THREE.SRGBColorSpace);
     u.uMono.value = a.monolid && this.hasLids ? 1 : 0;
+  }
+
+  /** primeira pessoa: esconde a cabeça (tudo acima de `y`, na altura do modelo sem escala; `null` volta tudo) */
+  semCabeca(y: number | null, bracos: number[] = []) {
+    this.uni.uTopo.value = y ?? -1;
+    this.uni.uBraco.value.set(bracos[0] ?? -1, bracos[1] ?? -1, bracos[2] ?? -1, bracos[3] ?? -1);
+  }
+
+  /** troca as mãos desses ossos (índices do esqueleto) por outra malha: as do modelo somem; `[]` volta */
+  semMao(ossos: number[]) {
+    this.uni.uSemMao.value.set(ossos[0] ?? -1, ossos[1] ?? -1);
+  }
+
+  /**
+   * caixas sólidas no mundo (até 3) que a roupa não atravessa: `para` leva do mundo para o espaço da caixa (o meio
+   * dela na origem), `meia` são as meias-medidas nesse espaço; sem nada, nenhuma
+   */
+  caixas(lista: { para: THREE.Matrix4; meia: THREE.Vector3 }[]) {
+    const u = this.uni;
+    for (let i = 0; i < 3; i++) {
+      const c = lista[i];
+      if (!c) {
+        u.uCaixaH.value[i].set(0, 0, 0);
+        continue;
+      }
+      u.uCaixa.value[i].copy(c.para);
+      u.uCaixaI.value[i].copy(c.para).invert();
+      u.uCaixaH.value[i].copy(c.meia);
+    }
   }
 
   dispose() {

@@ -5,18 +5,21 @@
  * - Tamanho: a mesa, as cadeiras e a sala ficam na medida do jogador mais alto. Quem é mais baixo senta numa pilha de
  *   livros em cima da cadeira, para ficar na mesma altura em relação à mesa (e sobe nela ao sentar).
  * - Entrada: cada um começa em pé, longe da sua cadeira (puxada para trás), anda pelo vão entre a sua cadeira e a do
- *   lado até a frente dela, vira para a mesa e senta; a cadeira desliza para perto da mesa. Ninguém passa por dentro
- *   da mesa, das cadeiras ou dos outros: cada vão é usado só por uma pessoa. A câmera roda em volta da mesa e depois
- *   vai para os seus olhos.
+ *   lado até a frente dela (com folga para as pernas não passarem pelo assento), para, vira de costas para a cadeira e
+ *   senta: o quadril desce na frente do assento e depois vai para trás. Quem é baixo para a cadeira (com livros) põe
+ *   as mãos no assento, se ergue, leva as pernas para a frente e se senta na beirada (os joelhos passam da frente do
+ *   assento). Depois cada um segura o assento dos lados e arrasta a cadeira até a mesa em pulinhos. Sentado, ninguém
+ *   se mexe à toa (a pose fica parada). Ninguém passa por dentro da mesa, das cadeiras ou dos outros: cada vão é usado
+ *   só por uma pessoa. A câmera roda em volta da mesa e depois vai para os seus olhos.
  * - Cartas: o estado vem do servidor (`sync`). As suas jogadas aparecem na hora e vão para o servidor (`acao`); as
  *   dos outros (e dos bots) aparecem com o braço da pessoa levando a carta até a mesa.
  */
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { CARD_DEFS, type CardDef } from "@/game/catalog";
-import { type Assento, type Carta, type CartaNaMesa, type Lugar, lugares, MESA, type Mesa3DAction, type Mesa3DView, PERIMETRO, RECUO } from "@/game/mesa3d";
-import { CARD_H, CARD_T, CARD_W, cardMesh, deckMesh } from "./cartas";
-import { Personagem, SIT_AT, SIT_DOWN, WALK_SPEED } from "./rig";
+import { type Assento, type Carta, type CartaNaMesa, type Emote, type Lugar, lugares, MESA, type Mesa3DAction, type Mesa3DView, PERIMETRO, RECUO } from "@/game/mesa3d";
+import { backMesh, CARD_H, CARD_T, CARD_W, cardMesh, deckMesh } from "./cartas";
+import { type Lado, Personagem, type QuadrilAlvo, SEATED_AT, SIT_AT, SIT_DOWN, WALK_SPEED } from "./rig";
 
 export type Fase = "carregando" | "entrada" | "jogo";
 
@@ -24,6 +27,10 @@ export interface SalaEventos {
   fase?(f: Fase): void;
   progresso?(feito: number, total: number): void;
   erro?(msg: string): void;
+  /** suas cartas foram para a mesa ou voltaram para a mão */
+  mao?(naMesa: boolean): void;
+  /** o seu emote começou (ou acabou: null) */
+  emote?(e: Emote | null): void;
   /** manda uma ação para o servidor (devolve se deu certo) */
   acao?(a: Mesa3DAction): Promise<boolean>;
 }
@@ -34,6 +41,10 @@ const ROOM = { w: 11, d: 9, h: 3.4 };
 const PULL = 0.6;
 /** cadeira: o meio dela fica tanto à frente do ponto do assento, e a frente do assento tanto (sem escala) */
 const CHAIR_C = 0.09, CHAIR_FRONT = 0.37, CHAIR_HALF_W = 0.28;
+/** quanto a cadeira anda a cada pulinho quando a pessoa a arrasta até a mesa (unidades da mesa) e quanto ele dura (s) */
+const PULO = 0.15, PULO_S = 0.62;
+/** de lado na frente da cadeira (andando e virando), o quadril fica mais isto à frente de emPe (para 1,7 m) */
+const LONGE = 0.3;
 /** o meio do quadril fica tanto acima do assento (para 1,7 m) */
 const HIP_UP = 0.09;
 /** livro (sem escala): espessura */
@@ -72,22 +83,50 @@ interface Ocupante {
   f: THREE.Vector3;
   l: THREE.Vector3;
   cadeira: THREE.Object3D;
-  /** altura do `root` sentado (com livros, os pés ficam no ar) */
-  rootY: number;
-  /** "sentar" começa com o `root` tanto à frente do assento (para o quadril ficar na frente da cadeira) */
-  extra: number;
+  /** quanto a cadeira está puxada para trás agora, e onde ela para (negativo: o quadril passa de s0, perto da mesa) */
+  puxada: number;
+  fim: number;
+  /** sentado: altura do quadril e quanto ele fica à frente do ponto do assento (os baixinhos sentam na beirada) */
+  quadrilY: number;
+  frente: number;
+  /** em pé antes de sentar: o quadril tanto à frente do ponto do assento (da cadeira puxada) */
+  emPe: number;
+  /** o assento é alto para a pessoa: sobe nele com as mãos em vez de sentar direto */
+  sobe: boolean;
   /** caminho até a frente da cadeira (posições do quadril) */
   caminho: THREE.Vector3[];
   seg: number;
   yaw: number;
   eu: boolean;
   atraso: number;
-  estado: "espera" | "andando" | "virando" | "sentando" | "chegando" | "sentado";
+  estado: "espera" | "andando" | "virando" | "sentando" | "subindo" | "ajeitando" | "arrastando" | "sentado";
   t: number;
-  /** velocidade do idle sentado */
-  ritmo: number;
+  /** onde o quadril vai neste quadro (`dy`: acima da altura que a pose em pé daria, em vez de uma altura fixa) */
+  alvo: (QuadrilAlvo & { dy?: number }) | null;
+  /** de onde o quadril começou a ajeitar (relativo à cadeira) e as mãos no assento */
+  de: number;
+  maos: Partial<Record<Lado, THREE.Vector3>>;
+  /** sentado: para onde cada mão vai em vez do repouso (com quanto de peso) */
+  mao: Partial<Record<Lado, { alvo: THREE.Vector3; w: number }>>;
   gestos: Gesto[];
+  /** as cartas da mão: 0 no leque (na mão esquerda), 1 no montinho na mesa, no meio indo de um para o outro */
+  cartasK: number;
+  /** quer as cartas na mesa (o botão, ou o que o servidor diz dos outros) */
+  naMesa: boolean;
+  /** emotes esperando e o que está sendo feito (`w`: quanto da pose dele) */
+  emotes: Emote[];
+  emote: { e: Emote; t: number; w: number } | null;
+  /** o leque (só as costas das cartas: dos outros) e o montinho na mesa, com quantas cartas foram feitos */
+  leque: THREE.Group | null;
+  pilha: THREE.Group | null;
+  nLeque: number;
+  nPilha: number;
 }
+
+/** o emote usa as duas mãos (as cartas vão para a mesa antes) ou só a direita */
+const DUAS_MAOS: Record<Emote, boolean> = { palmas: true, joinha: false, dedo: false };
+/** de quando a quando (segundos de "joinha") a mão fica com o gesto dos dedos */
+const GESTO_DE = 0.8, GESTO_ATE = 3.1;
 
 interface Alvo {
   p: THREE.Vector3;
@@ -99,6 +138,7 @@ type Pego =
   | { tipo: "mao"; carta: THREE.Mesh }
   | { tipo: "mesa"; carta: THREE.Mesh }
   | { tipo: "monte"; deck: CardDef["deck"] }
+  | { tipo: "pilha" }
   | { tipo: "olhar"; yaw: number; pitch: number };
 
 export class Sala3D {
@@ -125,6 +165,10 @@ export class Sala3D {
   /** entrada: tempo desde o começo; voo até os olhos */
   private t = 0;
   private voo: { t: number; p0: THREE.Vector3; q0: THREE.Quaternion } | null = null;
+  /** quanto a câmera já está nos seus olhos (a mão pega o leque junto) */
+  private vooK = 0;
+  /** o último emote do servidor já visto */
+  private emoteVisto = 0;
   private olho = new THREE.Vector3();
   private olhoPronto = false;
   private lookYaw = 0;
@@ -162,6 +206,7 @@ export class Sala3D {
     r.shadowMap.enabled = true;
     r.shadowMap.type = THREE.PCFShadowMap;
     this.renderer = r;
+    this.emoteVisto = Math.max(0, ...(view.emotes ?? []).map((x) => x.id));
     this.scene.background = new THREE.Color(0x120c08);
     this.scene.add(this.camera);
     this.camera.add(this.mao);
@@ -396,14 +441,20 @@ export class Sala3D {
       const s0 = new THREE.Vector3(lugar.x * cs, 0, lugar.z * cs);
       const ps = p.scale;
       // livros: o quadril fica na mesma altura em relação à mesa que o do mais alto (proporcional ao tamanho)
-      const lift = Math.max(0, vao * (1 - p.seatY / alto.seatY));
+      let lift = Math.max(0, vao * (1 - p.seatY / alto.seatY));
+      if (lift < 0.025 * cs) lift = 0;
+      const quadrilY = assento + lift + HIP_UP * ps;
+      // quem tem a coxa curta para o assento senta mais na beirada: os joelhos passam da frente dele
+      const frenteAss = CHAIR_FRONT * cs;
+      const frente = THREE.MathUtils.clamp(frenteAss + 0.05 * ps - p.knee, 0, Math.max(0, frenteAss - 0.14 * ps));
       const c = cadeira.clone(true);
       c.scale.setScalar(cs);
-      this.livros(c, livro, seat0, lift / cs);
-      const rootY = assento + lift + HIP_UP * ps - p.seatY;
-      // quando começa a sentar, o quadril fica na frente da cadeira
-      const extra = Math.max(0, CHAIR_FRONT * cs + 0.12 * ps - p.sitFrom.y);
-      const standV = -P + p.sitFrom.y + extra;
+      c.userData.assento = seat0;
+      this.livros(c, livro, seat0, lift / cs, (frente / cs - CHAIR_C) * 1);
+      // em pé na frente da cadeira: as panturrilhas com folga da frente do assento
+      const emPe = frenteAss + 0.11 * ps;
+      // o assento é alto para as pernas dela: sobe com as mãos
+      const sobe = quadrilY > p.seatY + 0.07 * ps;
       const g = THREE.MathUtils.clamp(passo / 2, CHAIR_HALF_W * cs + 0.22 * ps, 0.95 * cs);
       const at = (u: number, v: number) => s0.clone().addScaledVector(l, u).addScaledVector(f, v);
       // começa em pé, longe da cadeira (dentro da sala)
@@ -413,7 +464,10 @@ export class Sala3D {
         if (Math.abs(q.x) < (ROOM.w / 2 - 0.6) * cs && Math.abs(q.z) < (ROOM.d / 2 - 0.6) * cs) break;
         far -= 0.1 * cs;
       }
-      const caminho = [at(g, -P - 0.4 * cs - far), at(g, standV), at(p.sitFrom.x, standV)];
+      // (na frente da cadeira anda de lado e vira com folga: de lado, os pés abertos iam para baixo do assento; já
+      // virado para a mesa, chega para trás até emPe)
+      const folga = emPe + LONGE * ps;
+      const caminho = [at(g, -P - 0.4 * cs - far), at(g, -P + folga), at(0, -P + folga)];
       this.scene.add(c, p.root);
       const o: Ocupante = {
         seat,
@@ -423,8 +477,13 @@ export class Sala3D {
         f,
         l,
         cadeira: c,
-        rootY,
-        extra,
+        puxada: P,
+        // (arrasta até a barriga ficar a um palmo da beirada da mesa: o assento entra embaixo do tampo)
+        fim: frente - Math.max(0, RECUO * cs - 0.3 * ps),
+        quadrilY,
+        frente,
+        emPe,
+        sobe,
         caminho,
         seg: 0,
         yaw: lugar.yaw,
@@ -432,14 +491,25 @@ export class Sala3D {
         atraso: atrasos[i],
         estado: "espera",
         t: 0,
-        ritmo: 0.85 + Math.random() * 0.3,
+        alvo: null,
+        de: 0,
+        maos: {},
+        mao: {},
         gestos: [],
+        cartasK: seat.maoNaMesa ? 1 : 0,
+        naMesa: !!seat.maoNaMesa,
+        emotes: [],
+        emote: null,
+        leque: null,
+        pilha: null,
+        nLeque: 0,
+        nPilha: 0,
       };
-      this.place(o, P);
+      this.place(o);
       p.root.position.copy(caminho[0]);
       p.root.rotation.y = o.yaw;
       p.root.visible = !seat.saiu;
-      p.play("parado", { fade: 0, at: Math.random() * p.duration("parado"), speed: o.ritmo });
+      p.play("parado", { fade: 0, at: Math.random() * p.duration("parado"), speed: 0.85 + Math.random() * 0.3 });
       p.update(0);
       this.ocupantes.push(o);
     });
@@ -460,18 +530,40 @@ export class Sala3D {
     this.reconcile();
   }
 
-  /** pilha de livros em cima do assento da cadeira, embaixo de quem senta (medidas da cadeira sem escala) */
-  private livros(cadeira: THREE.Object3D, livro: THREE.Object3D, seat: number, lift: number) {
-    if (lift < 0.025) return;
+  /** pilha de livros em cima do assento da cadeira, embaixo de quem senta, em `z` (medidas da cadeira sem escala) */
+  private livros(cadeira: THREE.Object3D, livro: THREE.Object3D, seat: number, lift: number, z: number) {
+    if (lift <= 0) return;
+    // (embaixo do quadril, sem passar da frente do assento)
+    z = Math.min(z, CHAIR_FRONT - CHAIR_C - 0.11);
     const n = Math.max(1, Math.round(lift / BOOK_T));
     const h = lift / n;
     for (let i = 0; i < n; i++) {
       const b = livro.clone(true);
       b.scale.set(1, h / BOOK_T, 1);
-      b.position.set((Math.random() - 0.5) * 0.02, seat + i * h, -0.06 + (Math.random() - 0.5) * 0.02);
+      b.position.set((Math.random() - 0.5) * 0.02, seat + i * h, z + (Math.random() - 0.5) * 0.02);
       b.rotation.y = (i % 2 ? Math.PI : 0) + (Math.random() - 0.5) * 0.3;
       cadeira.add(b);
     }
+    cadeira.userData.livros = { z, topo: seat + lift };
+  }
+
+  /**
+   * A cadeira (e os livros) como caixas sólidas para a roupa de quem senta nela: o assento até o chão (a saia cai pelos
+   * lados), o encosto e a pilha de livros. Medidas da cadeira sem escala.
+   */
+  private caixasCadeira(o: Ocupante) {
+    const c = o.cadeira;
+    c.updateMatrixWorld(true);
+    const A = c.userData.assento as number, folga = 0.012;
+    const caixa = (x0: number, x1: number, y0: number, y1: number, z0: number, z1: number) => ({
+      para: c.matrixWorld.clone().multiply(new THREE.Matrix4().makeTranslation((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2)).invert(),
+      meia: new THREE.Vector3((x1 - x0) / 2 + folga, (y1 - y0) / 2 + folga, (z1 - z0) / 2 + folga),
+    });
+    const W = CHAIR_HALF_W - 0.007, frente = CHAIR_FRONT - CHAIR_C;
+    const lista = [caixa(-W, W, 0, A, -0.28, frente), caixa(-W, W, A, 1.0, -0.28, -0.2)];
+    const l = c.userData.livros as { z: number; topo: number } | undefined;
+    if (l) lista.push(caixa(-0.15, 0.15, A, l.topo, l.z - 0.125, l.z + 0.125));
+    o.p.doll.caixas(lista);
   }
 
   /** altura do que está embaixo de (x, z) num objeto (raio de cima para baixo) */
@@ -487,15 +579,21 @@ export class Sala3D {
     return this.drop(this.mesa, x, z) ?? 0.78 * this.cs;
   }
 
-  /** cadeira `pull` para trás do lugar (e a pessoa nela, se já sentou) */
-  private place(o: Ocupante, pull: number, comPessoa = false) {
-    const at = o.s0.clone().addScaledVector(o.f, -pull);
-    o.cadeira.position.copy(at).addScaledVector(o.f, CHAIR_C * this.cs);
+  /** a cadeira na posição `o.puxada` (atrás do lugar), erguida `y` (num pulinho) */
+  private place(o: Ocupante, y = 0) {
+    o.cadeira.position.copy(this.ponto(o, 0, CHAIR_C * this.cs - o.puxada)).setY(y);
     o.cadeira.rotation.y = o.lugar.yaw;
-    if (comPessoa) {
-      o.p.root.position.copy(at).setY(o.rootY);
-      o.p.root.rotation.y = o.lugar.yaw;
-    }
+  }
+
+  /** ponto no chão perto do lugar: `u` para a esquerda de quem senta, `v` para a mesa (a partir de s0) */
+  private ponto(o: Ocupante, u: number, v: number) {
+    return o.s0.clone().addScaledVector(o.l, u).addScaledVector(o.f, v);
+  }
+
+  /** onde o quadril fica sentado, com a cadeira onde está agora */
+  private sentadoEm(o: Ocupante, y = 0): QuadrilAlvo {
+    const q = this.ponto(o, 0, o.frente - o.puxada);
+    return { x: q.x, z: q.z, y: o.quadrilY + y };
   }
 
   /* --------------------------------------------------------------- entrada */
@@ -515,9 +613,220 @@ export class Sala3D {
     this.ev.fase?.(f);
   }
 
-  /** o idle sentado de cada um, numa velocidade um pouco diferente (e, se pedir, de um ponto qualquer do clipe) */
-  private idle(o: Ocupante, fade: number, solto = false) {
-    o.p.play("sentado", { fade, speed: o.ritmo, at: solto ? Math.random() * o.p.duration("sentado") : 0 });
+  /** sentado, parado (sem animação: a pose não se mexe) */
+  private sentar(o: Ocupante) {
+    o.estado = "sentado";
+    o.t = 0;
+    o.p.posar([["sentado", SEATED_AT, 1]]);
+    o.alvo = this.sentadoEm(o);
+  }
+
+  /**
+   * Sentado, as mãos ficam apoiadas na beirada da mesa (a pose do clipe deixa o antebraço dentro da barriga em
+   * corpos mais cheios); quem não alcança a mesa apoia as mãos em cima das coxas. `lado`: só essa mão.
+   */
+  private repouso(o: Ocupante, lado: Lado, out = new THREE.Vector3()) {
+    const ps = o.p.scale, cs = this.cs;
+    const sg = lado === "L" ? 1 : -1;
+    const mesa = this.ponto(o, sg * 0.12 * ps, (RECUO + 0.02) * cs + 0.05 * ps);
+    mesa.y = this.alturaMesa + 0.03 * ps;
+    const { p: sh, len } = o.p.ombro(lado);
+    if (sh.distanceTo(mesa) < 0.9 * len) return out.copy(mesa);
+    // (nas coxas: um pouco à frente do quadril, por cima)
+    const q = this.ponto(o, sg * 0.1 * ps, o.frente - o.puxada + 0.55 * o.p.knee);
+    q.y = o.quadrilY + 0.08 * ps;
+    return out.copy(q);
+  }
+
+  /** as mãos sentado: no repouso, ou indo para um alvo (`w` de 0 a 1) */
+  private maosSentado(o: Ocupante) {
+    for (const l of ["L", "R"] as const) {
+      const r = this.repouso(o, l);
+      // (logo depois de sentar, as mãos saem do assento e vão para a mesa)
+      const de = o.maos[l];
+      if (de && o.t < 0.6) r.copy(de.clone().lerp(r, ease(o.t / 0.6)).add(new THREE.Vector3(0, 0.06 * o.p.scale * Math.sin((Math.PI * o.t) / 0.6), 0)));
+      else if (de) delete o.maos[l];
+      const x = o.mao[l];
+      // (no emote a mão faz o que o clipe manda)
+      const livre = o.emote && (l === "R" || DUAS_MAOS[o.emote.e]) ? 1 - o.emote.w : 1;
+      o.p.reach(x ? r.lerp(x.alvo, x.w) : r, livre, l);
+    }
+  }
+
+  /**
+   * A mão esquerda segura o leque das cartas (embaixo, à esquerda, atrás delas). O leque é desenhado por cima de tudo
+   * a uma distância fixa da câmera; a mão vai no mesmo raio da tela, mais perto se o braço não alcançar (quem é
+   * pequeno), e assim aparece no mesmo lugar. `w`: quanto (0, o repouso; 1, segurando).
+   */
+  private lequeAlvo(o: Ocupante): THREE.Vector3 | null {
+    const n = this.cartasMao.filter((c) => c.visible).length;
+    if (!n) return null;
+    const cam = this.camera;
+    cam.updateMatrixWorld(true);
+    const halfH = HAND_D * Math.tan(THREE.MathUtils.degToRad(cam.fov / 2));
+    const halfW = halfH * cam.aspect;
+    const s = Math.min(1, (halfW * 2) / (CARD_W * 4.2));
+    const ch = CARD_H * s;
+    const span = Math.min(halfW * 0.94, ((n - 1) * CARD_W * s * 0.78) / 2 + CARD_W * s * 0.5);
+    // (na ponta esquerda do leque, por trás: a mão e o pulso aparecem do lado das cartas)
+    const local = new THREE.Vector3(-Math.min(span * 0.92, halfW * 0.8), -halfH + ch * 0.35, -HAND_D - 0.01);
+    const c = cam.getWorldPosition(new THREE.Vector3());
+    const dir = local.clone().applyMatrix4(cam.matrixWorld).sub(c);
+    const dist = dir.length();
+    dir.divideScalar(dist);
+    // até onde o braço vai nesse raio: |c + dir·t − ombro| = 0,92·braço
+    const { p: sh, len } = o.p.ombro("L");
+    const R = 0.92 * len, oc = c.clone().sub(sh);
+    const b = oc.dot(dir), disc = b * b - (oc.lengthSq() - R * R);
+    if (disc < 0) return null;
+    const t1 = -b + Math.sqrt(disc), t0 = -b - Math.sqrt(disc);
+    // (a câmera fica acima dos olhos: no raio do leque, a mão vai mais longe que as cartas, na altura do peito, e
+    // aparece um pouco menor; o leque é desenhado por cima de qualquer jeito)
+    let t = Math.min(t1, Math.max(dist, 0.5 * o.p.scale));
+    // e não entra na mesa
+    if (dir.y < 0) t = Math.min(t, (c.y - this.alturaMesa - 0.06 * o.p.scale) / -dir.y);
+    if (t < Math.max(t0, 0.05)) return null;
+    return c.addScaledVector(dir, t);
+  }
+
+  /** quantas cartas a pessoa tem na mão (as suas: as que já chegaram) */
+  private nCartas(o: Ocupante) {
+    return o.eu ? this.cartasMao.length : (this.view.counts[o.seat.id] ?? 0);
+  }
+
+  /** onde fica o montinho de cartas na mesa (na frente, à esquerda) */
+  private lugarPilha(o: Ocupante, out = new THREE.Vector3()) {
+    out.copy(this.ponto(o, 0.17 * this.cs, (RECUO + 0.11) * this.cs));
+    out.y = this.topo(out.x, out.z);
+    return out;
+  }
+
+  /** onde a mão esquerda segura o leque (os outros: na frente do peito, acima da mesa) */
+  private segura(o: Ocupante): THREE.Vector3 | null {
+    if (o.eu) return this.vooK > 0 ? this.lequeAlvo(o) : null;
+    const ps = o.p.scale;
+    const q = this.ponto(o, 0.06 * ps, o.frente - o.puxada + 0.3 * ps);
+    q.y = Math.max(this.alturaMesa + 0.12 * ps, o.quadrilY + 0.32 * ps);
+    return q;
+  }
+
+  /**
+   * As cartas da mão: no leque, na mão esquerda, ou num montinho virado para baixo na mesa. Indo para a mesa, a mão
+   * leva o leque até o lugar do montinho, solta e volta para o repouso (e o contrário para pegar).
+   */
+  private cartasDaMao(o: Ocupante, dt: number) {
+    const n = this.nCartas(o);
+    const quer = o.naMesa || (!!o.emote && DUAS_MAOS[o.emote.e]) || o.emotes.some((e) => DUAS_MAOS[e]);
+    o.cartasK = n ? THREE.MathUtils.clamp(o.cartasK + (quer ? dt : -dt) / 0.7, 0, 1) : quer ? 1 : 0;
+    const k = o.cartasK;
+    // o montinho (refeito quando muda o número de cartas)
+    const naMesa = n > 0 && k >= 0.5;
+    if (naMesa && o.nPilha !== n) {
+      o.pilha?.removeFromParent();
+      o.pilha = deckMesh("door", n);
+      o.pilha.scale.setScalar(TABLE_S * this.cs);
+      o.pilha.quaternion.copy(cardQ(o.lugar.yaw + 0.15));
+      this.lugarPilha(o, o.pilha.position);
+      o.pilha.position.y += 0.001;
+      this.scene.add(o.pilha);
+      o.nPilha = n;
+    }
+    if (o.pilha) o.pilha.visible = naMesa;
+    // o leque: os seus vão na frente da câmera; os dos outros, costas de cartas na mão deles
+    if (o.eu) this.mao.visible = k < 0.5;
+    else {
+      const m = Math.min(n, 7);
+      if (m && o.nLeque !== m) {
+        o.leque?.removeFromParent();
+        o.leque = new THREE.Group();
+        for (let i = 0; i < m; i++) {
+          const c = backMesh(i % 2 ? "treasure" : "door");
+          const g = new THREE.Group();
+          // (cada carta gira em volta do pé dela: o leque abre de baixo)
+          c.position.set(0, CARD_H / 2, -i * CARD_T * 1.5);
+          g.rotation.z = (i - (m - 1) / 2) * -0.16;
+          g.add(c);
+          o.leque.add(g);
+        }
+        o.leque.scale.setScalar(1.25 * o.p.scale);
+        this.scene.add(o.leque);
+        o.nLeque = m;
+      }
+      if (o.leque) o.leque.visible = m > 0 && k < 0.5 && o.p.root.visible;
+    }
+    // a mão esquerda
+    const segura = n ? this.segura(o) : null;
+    if (!segura || k >= 1) {
+      delete o.mao.L;
+      return;
+    }
+    const pilha = this.lugarPilha(o).add(new THREE.Vector3(0, 0.04 * o.p.scale, 0));
+    let alvo: THREE.Vector3, w: number;
+    if (k <= 0) [alvo, w] = [segura, o.eu ? this.vooK : 1];
+    else if (k < 0.5) [alvo, w] = [segura.lerp(pilha, ease(k * 2)), 1];
+    else [alvo, w] = [pilha, 1 - ease((k - 0.5) * 2)];
+    const m = o.mao.L;
+    if (m) {
+      m.alvo.copy(alvo);
+      m.w = w;
+    } else o.mao.L = { alvo, w };
+  }
+
+  /** o leque dos outros acompanha a mão esquerda (de pé, a frente virada para quem segura) */
+  private poseLeque(o: Ocupante) {
+    if (!o.leque?.visible) return;
+    o.p.hand(o.leque.position, "L");
+    o.leque.position.y += 0.02 * o.p.scale;
+    o.leque.rotation.set(-0.35, o.lugar.yaw + Math.PI, 0, "YXZ");
+  }
+
+  /**
+   * Emote: a pose de "sentado" vai para a do clipe (as palmas, ou "joinha", que levanta a mão direita) e volta, no
+   * ritmo do clipe. As palmas usam as duas mãos: espera as cartas irem para a mesa (e elas voltam depois). Joinha e dedo
+   * do meio trocam a mão direita pela mão com o gesto enquanto ela está no alto.
+   */
+  private fazerEmote(o: Ocupante, dt: number) {
+    if (!o.emote && o.emotes.length) o.emote = { e: o.emotes.shift()!, t: 0, w: 0 };
+    const em = o.emote;
+    if (!em) return;
+    if (DUAS_MAOS[em.e] && this.nCartas(o) > 0 && o.cartasK < 1) return;
+    em.t += dt;
+    const clip = em.e === "palmas" ? "palmas" : "joinha";
+    const d = o.p.duration(clip);
+    em.w = smooth(Math.min(em.t, d - em.t) / 0.4);
+    if (em.e !== "palmas") o.p.maoGesto(em.t > GESTO_DE && em.t < GESTO_ATE ? em.e : null);
+    if (em.t >= d) {
+      o.p.maoGesto(null);
+      o.p.posar([["sentado", SEATED_AT, 1]]);
+      o.emote = null;
+      if (o.eu) this.ev.emote?.(null);
+      return;
+    }
+    o.p.posar([
+      ["sentado", SEATED_AT, 1 - em.w],
+      [clip, em.t, em.w],
+    ]);
+  }
+
+  /** põe as suas cartas na mesa (ou pega de volta; sem dizer, troca) */
+  maoNaMesa(on?: boolean) {
+    const me = this.eu;
+    if (!me || this.fase !== "jogo") return;
+    const v = on ?? !me.naMesa;
+    if (v === me.naMesa) return;
+    me.naMesa = v;
+    this.ev.mao?.(v);
+    void this.ev.acao?.({ t: "mao", naMesa: v });
+  }
+
+  /** faz um emote (um de cada vez) */
+  emote(e: Emote) {
+    const me = this.eu;
+    if (!me || this.fase !== "jogo" || me.emote || me.emotes.length) return false;
+    me.emotes.push(e);
+    this.ev.emote?.(e);
+    void this.ev.acao?.({ t: "emote", e });
+    return true;
   }
 
   /** pula a entrada: todo mundo já sentado */
@@ -525,9 +834,12 @@ export class Sala3D {
     if (this.fase !== "entrada") return;
     for (const o of this.ocupantes) {
       if (o.estado === "sentado") continue;
-      o.estado = "sentado";
-      this.idle(o, 0, true);
-      this.place(o, 0, true);
+      o.maos = {};
+      o.puxada = o.fim;
+      o.yaw = o.lugar.yaw;
+      o.p.root.rotation.set(0, o.yaw, 0);
+      this.place(o);
+      this.sentar(o);
     }
     this.voar();
   }
@@ -567,9 +879,27 @@ export class Sala3D {
     return new THREE.Quaternion().setFromEuler(new THREE.Euler(this.lookPitch, yaw, 0, "YXZ"));
   }
 
-  /** anda, vira, sobe e senta (cada um no seu tempo) */
+  /** o ponto em cima do assento (ou dos livros) embaixo de (u, v) do lugar */
+  private noAssento(o: Ocupante, u: number, v: number) {
+    const q = this.ponto(o, u, v);
+    q.y = this.drop(o.cadeira, q.x, q.z) ?? this.alturaMesa * 0.6;
+    return q;
+  }
+
+  /** as duas mãos no assento, dos lados do quadril (ou da frente do assento: `v` a partir do ponto do assento) */
+  private maosNoAssento(o: Ocupante, v: number) {
+    const cs = this.cs, ps = o.p.scale;
+    const u = Math.min(0.17 * ps + 0.03 * cs, (CHAIR_HALF_W - 0.04) * cs);
+    o.maos = { L: this.noAssento(o, u, v - o.puxada), R: this.noAssento(o, -u, v - o.puxada) };
+  }
+
+  private segurar(o: Ocupante, w: number) {
+    for (const l of ["L", "R"] as const) o.p.reach(o.maos[l] ?? null, w, l);
+  }
+
+  /** anda, vira, senta (ou sobe na cadeira), se ajeita e arrasta a cadeira até a mesa (cada um no seu tempo) */
   private entrada(o: Ocupante, dt: number) {
-    const p = o.p;
+    const p = o.p, cs = this.cs, ps = p.scale;
     if (o.estado === "espera") {
       if (this.t < o.atraso) return;
       o.estado = "andando";
@@ -578,7 +908,7 @@ export class Sala3D {
     }
     if (o.estado === "andando") {
       // pelo caminho, na velocidade do passo (do tamanho da pessoa), virando para onde vai
-      let step = WALK_SPEED * p.scale * dt;
+      let step = WALK_SPEED * ps * dt;
       const pos = p.root.position;
       while (step > 0 && o.seg < o.caminho.length) {
         const to = o.caminho[o.seg];
@@ -595,45 +925,141 @@ export class Sala3D {
         }
       }
       p.root.rotation.y = o.yaw;
-      if (o.seg >= o.caminho.length) o.estado = "virando";
-    }
-    if (o.estado === "virando") {
-      // vira para a mesa dando passinhos
-      const d = wrap(o.lugar.yaw - o.yaw);
-      o.yaw += Math.sign(d) * Math.min(Math.abs(d), dt * 2.8);
-      p.root.rotation.y = o.yaw;
-      if (Math.abs(d) < 0.02) {
-        o.estado = "sentando";
-        o.t = 0;
-        o.yaw = o.lugar.yaw;
-        // (o `root` de "sentar" é o assento: o quadril continua onde estava)
-        p.root.position.copy(o.s0).addScaledVector(o.f, o.extra - PULL * this.cs);
-        p.root.rotation.y = o.yaw;
-        p.play("sentar", {
-          once: true,
-          fade: 0.35,
-          at: SIT_AT,
-          onEnd: () => {
-            if (o.estado !== "sentando") return;
-            this.idle(o, 0.5);
-            o.estado = "chegando";
-            o.t = 0;
-          },
-        });
+      o.alvo = null;
+      if (o.seg >= o.caminho.length) {
+        // para e vira de costas para a cadeira, já parado no começo de "sentar" (os pés lado a lado: o "parado" tem um
+        // pé atrás do outro, e de frente para a mesa o de trás ia para baixo do assento)
+        o.estado = "virando";
+        p.play("sentar", { fade: 0.3, at: SIT_AT, speed: 0 });
       }
+      return;
+    }
+    const emPe = this.ponto(o, 0, o.emPe - o.puxada);
+    if (o.estado === "virando") {
+      const d = wrap(o.lugar.yaw - o.yaw);
+      o.yaw += Math.sign(d) * Math.min(Math.abs(d), dt * 2.4);
+      p.root.rotation.y = o.yaw;
+      // (chega para trás enquanto vira: de frente para a mesa os pés já ficam dos lados, longe do assento)
+      const k = Math.min(1, Math.abs(wrap(o.lugar.yaw - o.yaw)) / (Math.PI / 2));
+      const q = this.ponto(o, 0, o.emPe + LONGE * ps * smooth(k) - o.puxada);
+      o.alvo = { x: q.x, z: q.z };
+      if (Math.abs(d) < 0.02) {
+        o.yaw = o.lugar.yaw;
+        p.root.rotation.y = o.yaw;
+        o.t = 0;
+        if (o.sobe) {
+          o.estado = "subindo";
+          this.maosNoAssento(o, o.frente);
+        } else {
+          o.estado = "sentando";
+          p.play("sentar", { once: true, fade: 0.3, at: SIT_AT });
+        }
+      }
+      return;
     }
     if (o.estado === "sentando") {
-      // o quadril desce para o assento: a pessoa vai para trás o que faltar e sobe nos livros (num pulinho)
-      const k = (SIT_AT + o.t) / p.duration("sentar");
+      // o quadril desce na frente do assento (com as nádegas já em cima dele) e só depois vai para trás
+      const dur = p.duration("sentar");
+      const k = (SIT_AT + o.t) / dur;
       const w = smooth((k - SIT_DOWN[0]) / (SIT_DOWN[1] - SIT_DOWN[0]));
-      const pos = o.s0.clone().addScaledVector(o.f, o.extra * (1 - w) - PULL * this.cs);
-      const hop = o.rootY > 0.05 * p.scale ? 0.35 * o.rootY * Math.sin(Math.PI * w) : 0;
-      p.root.position.copy(pos).setY(o.rootY * w + hop);
+      const pouso = Math.max(o.frente, CHAIR_FRONT * cs - 0.15 * ps);
+      const q = this.ponto(o, 0, THREE.MathUtils.lerp(o.emPe, pouso, w) - o.puxada);
+      // (a altura é a da pose, mais o que falta para o assento de verdade)
+      o.alvo = { x: q.x, z: q.z, dy: (o.quadrilY - p.seatY) * w };
+      if (SIT_AT + o.t >= dur) {
+        o.estado = "ajeitando";
+        o.t = 0;
+        o.de = pouso;
+        this.maosNoAssento(o, pouso);
+      }
+      return;
     }
-    if (o.estado === "chegando") {
-      const k = ease(Math.min(1, o.t / 0.9));
-      this.place(o, PULL * this.cs * (1 - k), true);
-      if (k >= 1) o.estado = "sentado";
+    if (o.estado === "subindo") {
+      // mãos no assento; se ergue com os braços, leva as pernas para a frente, vai para trás e senta na beirada
+      const dur = p.duration("sentar");
+      const t0 = SIT_AT, t1 = 0.42 * dur;
+      const PREP = 0.5, ERGUE = 0.45, PERNAS = 0.35, VOLTA = 0.5;
+      const topo = o.quadrilY + 0.05 * ps;
+      let t = o.t;
+      this.segurar(o, ease(Math.min(1, t / PREP)));
+      if (t < PREP) {
+        p.posar([["sentar", THREE.MathUtils.lerp(t0, t1, ease(t / PREP)), 1]]);
+        o.alvo = { x: emPe.x, z: emPe.z };
+        return;
+      }
+      t -= PREP;
+      if (t < ERGUE) {
+        const k = ease(t / ERGUE);
+        p.posar([["sentar", t1, 1 - k], ["parado", 0, k]]);
+        // (sai da altura da pose agachada até acima do assento)
+        if (o.de === 0) {
+          p.update(0, { x: emPe.x, z: emPe.z });
+          o.de = p.hip().y;
+        }
+        o.alvo = { x: emPe.x, z: emPe.z, y: THREE.MathUtils.lerp(o.de, topo, k) };
+        return;
+      }
+      t -= ERGUE;
+      if (t < PERNAS) {
+        const k = ease(t / PERNAS);
+        p.posar([["parado", 0, 1 - k], ["sentado", SEATED_AT, k]]);
+        o.alvo = { x: emPe.x, z: emPe.z, y: topo };
+        return;
+      }
+      t -= PERNAS;
+      const k = ease(Math.min(1, t / VOLTA));
+      p.posar([["sentado", SEATED_AT, 1]]);
+      const q = this.ponto(o, 0, THREE.MathUtils.lerp(o.emPe, o.frente, k) - o.puxada);
+      // (desce só no fim, já com as nádegas em cima dos livros)
+      o.alvo = { x: q.x, z: q.z, y: topo + (o.quadrilY - topo) * smooth((k - 0.45) / 0.55) };
+      if (k >= 1) {
+        o.estado = "ajeitando";
+        o.t = 0;
+        o.de = o.frente;
+      }
+      return;
+    }
+    if (o.estado === "ajeitando") {
+      // já sentado: as mãos no assento levam o quadril para trás (se sentou na frente) e soltam
+      const AJ = o.de > o.frente + 0.01 * cs ? 0.75 : 0.3;
+      const k = Math.min(1, o.t / AJ);
+      if (o.t < 0.4) p.posar([["sentar", p.duration("sentar"), 1 - o.t / 0.4], ["sentado", SEATED_AT, o.t / 0.4]]);
+      else p.posar([["sentado", SEATED_AT, 1]]);
+      const v = THREE.MathUtils.lerp(o.de, o.frente, ease(k));
+      const q = this.ponto(o, 0, v - o.puxada);
+      o.alvo = { x: q.x, z: q.z, y: o.quadrilY + 0.012 * ps * Math.sin(Math.PI * k) };
+      this.segurar(o, 1);
+      if (k >= 1) {
+        o.estado = "arrastando";
+        o.t = 0;
+        o.de = o.puxada;
+      }
+      return;
+    }
+    if (o.estado === "arrastando") {
+      // segura o assento dos lados e arrasta a cadeira para a mesa em pulinhos (corpo para a frente, a cadeira sobe
+      // um pouco e anda)
+      const total = Math.max(0, o.de - o.fim);
+      const n = Math.max(1, Math.ceil(total / (PULO * cs)));
+      const i = Math.min(n - 1, Math.floor(o.t / PULO_S));
+      const s = Math.min(1, o.t / PULO_S - i);
+      const anda = ease(THREE.MathUtils.clamp((s - 0.22) / 0.5, 0, 1));
+      o.puxada = o.de - (total * (i + anda)) / n;
+      const sobe = Math.sin(Math.PI * THREE.MathUtils.clamp((s - 0.15) / 0.65, 0, 1)) * 0.014 * cs;
+      this.place(o, sobe);
+      // (as mãos vão junto com a cadeira)
+      this.maosNoAssento(o, CHAIR_FRONT * cs - 0.07 * cs);
+      const solta = o.t > n * PULO_S ? 1 - Math.min(1, (o.t - n * PULO_S) / 0.35) : Math.min(1, o.t / 0.3);
+      this.segurar(o, solta);
+      const inclina = 0.07 * Math.sin(Math.PI * THREE.MathUtils.clamp(s / 0.8, 0, 1)) * (o.t < n * PULO_S ? 1 : 0);
+      p.root.rotation.set(inclina, o.yaw, 0, "YXZ");
+      o.alvo = this.sentadoEm(o, sobe);
+      if (o.t > n * PULO_S + 0.35) {
+        o.puxada = o.fim;
+        this.place(o);
+        p.root.rotation.set(0, o.yaw, 0);
+        this.sentar(o);
+      }
     }
   }
 
@@ -683,13 +1109,25 @@ export class Sala3D {
       o.t += dt;
       if (o.estado !== "sentado") this.entrada(o, dt);
       this.gesto(o, dt);
-      o.p.update(dt);
+      if (o.estado === "sentado") {
+        this.fazerEmote(o, dt);
+        this.cartasDaMao(o, dt);
+        this.maosSentado(o);
+      }
+      this.caixasCadeira(o);
+      const a = o.alvo;
+      if (a?.dy !== undefined) {
+        // a altura da pose em pé (pés no chão) mais `dy`
+        o.p.update(dt, { x: a.x, z: a.z });
+        o.p.update(0, { x: a.x, z: a.z, y: o.p.hip().y + a.dy });
+      } else o.p.update(dt, a ?? undefined);
       // a carta vai na mão até ser solta
       const g = o.gestos[0];
       if (g && !g.solto) {
         o.p.hand(g.m.position).addScaledVector(o.f, 0.03 * o.p.scale);
         g.m.quaternion.copy(g.q);
       }
+      this.poseLeque(o);
     }
 
     if (this.fase === "entrada") {
@@ -702,7 +1140,9 @@ export class Sala3D {
         this.camera.quaternion.slerpQuaternions(this.voo.q0, this.olhar(), k);
         this.camera.fov = this.introFov() + (this.playFov() - this.introFov()) * k;
         this.camera.updateProjectionMatrix();
-        if (k > 0.8) for (const m of this.eu.p.meshes) m.visible = false;
+        // (os antebraços e as mãos aparecem; o resto do corpo ficaria na frente da câmera)
+        if (k > 0.6) this.eu.p.primeiraPessoa(true);
+        this.vooK = k;
         if (k >= 1) this.comecar();
       } else this.orbita();
     } else if (this.fase === "jogo" && this.eu) {
@@ -715,6 +1155,7 @@ export class Sala3D {
       this.olho.lerp(eye, 1 - Math.exp(-dt * 3));
       this.camera.position.copy(this.olho);
       this.camera.quaternion.slerp(this.olhar(), 1 - Math.exp(-dt * 12));
+      this.vooK = 1;
     } else if (this.fase === "jogo") this.orbita();
 
     this.tween(dt);
@@ -762,7 +1203,18 @@ export class Sala3D {
       const la = naMesa.has(uid) ? "mesa" : naMao.has(uid) ? "mao" : null;
       if (aqui === la) this.pend.delete(uid);
     }
-    for (const o of this.ocupantes) if (o.seat.saiu !== v.seats.find((s) => s.id === o.seat.id)?.saiu) this.saiu(o);
+    for (const o of this.ocupantes) {
+      const seat = v.seats.find((s) => s.id === o.seat.id);
+      if (o.seat.saiu !== seat?.saiu) this.saiu(o);
+      if (!o.eu) o.naMesa = !!seat?.maoNaMesa;
+    }
+    // emotes novos dos outros (os seus já começaram aqui)
+    for (const x of v.emotes ?? []) {
+      if (x.id <= this.emoteVisto) continue;
+      this.emoteVisto = x.id;
+      const o = this.ocupantes.find((q) => q.seat.id === x.by);
+      if (o && !o.eu && !o.seat.saiu && o.emotes.length < 2) o.emotes.push(x.e);
+    }
 
     for (const c of v.table) {
       if (this.pend.has(c.uid)) continue;
@@ -836,7 +1288,7 @@ export class Sala3D {
     g.m.visible = true;
     const IDA = 0.6, VOLTA = 0.7;
     const alvo = g.alvo.clone().setY(this.topo(g.alvo.x, g.alvo.z) + 0.05 * this.cs).addScaledVector(o.f, -0.04 * o.p.scale);
-    if (g.t < IDA) o.p.reach(alvo, ease(g.t / IDA));
+    if (g.t < IDA) o.mao.R = { alvo, w: ease(g.t / IDA) };
     else {
       if (!g.solto) {
         g.solto = true;
@@ -844,9 +1296,9 @@ export class Sala3D {
       }
       const k = (g.t - IDA) / VOLTA;
       if (k >= 1) {
-        o.p.reach(null);
+        delete o.mao.R;
         o.gestos.shift();
-      } else o.p.reach(alvo, 1 - ease(k));
+      } else o.mao.R = { alvo, w: 1 - ease(k) };
     }
   }
 
@@ -856,7 +1308,11 @@ export class Sala3D {
     o.p.root.visible = false;
     for (const g of o.gestos) if (!g.solto) this.naMesa(g.m, g.alvo, null, true, g.q);
     o.gestos = [];
-    o.p.reach(null);
+    o.mao = {};
+    o.emotes = [];
+    o.emote = null;
+    if (o.leque) o.leque.visible = false;
+    if (o.pilha) o.pilha.visible = false;
   }
 
   /* ---------------------------------------------------------------- cartas */
@@ -1056,8 +1512,10 @@ export class Sala3D {
 
   /** o que está embaixo do ponteiro (cartas da mão primeiro: estão na frente de tudo) */
   private pickAt(): Pego | null {
-    const h = this.ray.intersectObjects(this.cartasMao, false)[0];
+    const h = this.mao.visible ? this.ray.intersectObjects(this.cartasMao, false)[0] : undefined;
     if (h) return { tipo: "mao", carta: h.object as THREE.Mesh };
+    const pilha = this.eu?.pilha;
+    if (pilha?.visible && this.ray.intersectObject(pilha, true).length) return { tipo: "pilha" };
     const hits = this.ray.intersectObjects([...this.cartasMesa, ...this.montes], true);
     for (const x of hits) {
       if (this.cartasMesa.includes(x.object as THREE.Mesh)) return { tipo: "mesa", carta: x.object as THREE.Mesh };
@@ -1096,7 +1554,7 @@ export class Sala3D {
     if (!g) {
       if (e.pointerType !== "mouse") return;
       this.aim(e);
-      const h = this.ray.intersectObjects(this.cartasMao, false)[0];
+      const h = this.mao.visible ? this.ray.intersectObjects(this.cartasMao, false)[0] : undefined;
       const c = (h?.object as THREE.Mesh | undefined) ?? null;
       if (c !== this.hover) {
         this.hover = c;
@@ -1116,7 +1574,7 @@ export class Sala3D {
       this.canvas.style.cursor = "grabbing";
       return;
     }
-    if (g.tipo === "monte") return;
+    if (g.tipo === "monte" || g.tipo === "pilha") return;
     this.aim(e);
     const c = g.carta;
     const hit = this.mesaHit();
@@ -1155,8 +1613,14 @@ export class Sala3D {
       if (g.tipo === "mesa") this.reconcileCarta(g.carta);
       return;
     }
-    if (g.tipo === "monte") {
-      if (!g.arrastou) void this.ev.acao?.({ t: "comprar", deck: g.deck });
+    if (g.tipo === "pilha") {
+      if (!g.arrastou) this.maoNaMesa(false);
+    } else if (g.tipo === "monte") {
+      // (comprar pega as cartas da mesa de volta: a nova vai para o leque)
+      if (!g.arrastou) {
+        this.maoNaMesa(false);
+        void this.ev.acao?.({ t: "comprar", deck: g.deck });
+      }
     } else if (g.tipo === "mao") {
       if (!g.arrastou) this.jogar(g.carta, null);
       else if (g.mesaHit) this.jogar(g.carta, g.mesaHit);

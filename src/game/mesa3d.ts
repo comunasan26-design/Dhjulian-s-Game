@@ -62,6 +62,19 @@ export interface Assento {
   avatar: Avatar;
   /** saiu da mesa no meio (o lugar fica vazio) */
   saiu?: boolean;
+  /** deixou as cartas da mão num montinho na mesa, viradas para baixo */
+  maoNaMesa?: boolean;
+}
+
+export const EMOTES = ["dedo", "joinha", "palmas"] as const;
+export type Emote = (typeof EMOTES)[number];
+
+/** um emote feito na mesa (os outros veem pelo `id`, que só cresce) */
+export interface EmoteFeito {
+  id: number;
+  by: string;
+  e: Emote;
+  at: number;
 }
 
 export interface Carta {
@@ -86,6 +99,8 @@ export interface Mesa3DState {
   nextUid: number;
   startedAt: number;
   botNextAt: number;
+  /** os últimos emotes */
+  emotes?: EmoteFeito[];
 }
 
 /** o que cada jogador recebe: a própria mão e só a quantidade de cartas dos outros */
@@ -95,12 +110,18 @@ export interface Mesa3DView {
   hand: Carta[];
   counts: Record<string, number>;
   startedAt: number;
+  /** emotes dos últimos segundos */
+  emotes: EmoteFeito[];
 }
 
 export type Mesa3DAction =
   | { t: "jogar"; uid: number; x: number; z: number; rot: number }
   | { t: "pegar"; uid: number }
-  | { t: "comprar"; deck: CardDef["deck"] };
+  | { t: "comprar"; deck: CardDef["deck"] }
+  | { t: "mao"; naMesa: boolean }
+  | { t: "emote"; e: Emote };
+
+export const MESA3D_ACOES: readonly Mesa3DAction["t"][] = ["jogar", "pegar", "comprar", "mao", "emote"];
 
 export interface Rng {
   int(max: number): number;
@@ -116,6 +137,10 @@ const MAO_MAX = 15;
 const MESA_MAX = 60;
 /** os bots só começam depois da entrada (todo mundo sentando) */
 const BOTS_DEPOIS_MS = 20_000;
+/** um emote de cada vez por pessoa (o tempo de fazer um) e quanto tempo ele fica na lista */
+const EMOTE_MS = 3000;
+const EMOTE_VIVO_MS = 10_000;
+const EMOTES_MAX = 30;
 
 function comprar(s: Mesa3DState, id: string, deck: CardDef["deck"], rng: Rng) {
   const pool = POOL[deck];
@@ -172,7 +197,7 @@ export function createMesa3D(humans: Omit<Assento, "bot">[], bots: { id: string;
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
 /** aplica a ação de um jogador; devolve a mensagem de erro (ou null) */
-export function applyMesa3D(s: Mesa3DState, userId: string, a: Mesa3DAction, rng: Rng): string | null {
+export function applyMesa3D(s: Mesa3DState, userId: string, a: Mesa3DAction, rng: Rng, now = Date.now()): string | null {
   if (!s.seats.some((p) => p.id === userId && !p.saiu)) return "Você não está nesta mesa.";
   const hand = (s.hands[userId] ??= []);
   if (a.t === "jogar") {
@@ -199,7 +224,25 @@ export function applyMesa3D(s: Mesa3DState, userId: string, a: Mesa3DAction, rng
     comprar(s, userId, a.deck, rng);
     return null;
   }
+  if (a.t === "mao") {
+    const seat = s.seats.find((p) => p.id === userId)!;
+    if (a.naMesa) seat.maoNaMesa = true;
+    else delete seat.maoNaMesa;
+    return null;
+  }
+  if (a.t === "emote") {
+    if (!EMOTES.includes(a.e)) return "Emote inválido.";
+    return emote(s, userId, a.e, now) ? null : "Espere o outro emote acabar.";
+  }
   return "Ação inválida.";
+}
+
+function emote(s: Mesa3DState, by: string, e: Emote, now: number) {
+  const lista = (s.emotes ??= []);
+  if (lista.some((x) => x.by === by && now - x.at < EMOTE_MS)) return false;
+  lista.push({ id: (lista.at(-1)?.id ?? 0) + 1, by, e, at: now });
+  if (lista.length > EMOTES_MAX) lista.splice(0, lista.length - EMOTES_MAX);
+  return true;
 }
 
 /** um bot põe uma carta na mesa, na frente do lugar dele (e compra quando a mão acaba); devolve se mudou algo */
@@ -209,6 +252,8 @@ export function stepMesa3DBots(s: Mesa3DState, rng: Rng, now: number): boolean {
   const bots = s.seats.map((p, i) => ({ p, i })).filter(({ p }) => p.bot && !p.saiu);
   if (!bots.length) return true;
   const { p, i } = bots[rng.int(bots.length)];
+  // (de vez em quando um bot bate palmas ou faz joinha em vez de jogar)
+  if (rng.int(6) === 0 && emote(s, p.id, rng.int(2) ? "palmas" : "joinha", now)) return true;
   const hand = (s.hands[p.id] ??= []);
   if (hand.length < 2) {
     comprar(s, p.id, "door", rng);
@@ -222,12 +267,13 @@ export function stepMesa3DBots(s: Mesa3DState, rng: Rng, now: number): boolean {
   return true;
 }
 
-export function mesa3dView(s: Mesa3DState, userId: string): Mesa3DView {
+export function mesa3dView(s: Mesa3DState, userId: string, now = Date.now()): Mesa3DView {
   return {
     seats: s.seats,
     table: s.table,
     hand: s.hands[userId] ?? [],
     counts: Object.fromEntries(s.seats.map((p) => [p.id, s.hands[p.id]?.length ?? 0])),
     startedAt: s.startedAt,
+    emotes: (s.emotes ?? []).filter((x) => now - x.at < EMOTE_VIVO_MS),
   };
 }
