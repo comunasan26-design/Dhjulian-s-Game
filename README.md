@@ -45,11 +45,14 @@ Scripts úteis:
 
 ## Deploy no Pterodactyl (ou outro servidor com Node.js)
 
-Use um egg de Node.js (versão 20.9 ou mais nova) com pelo menos **1,5 GB de RAM**. A compilação chega a ~1,2 GB: os
-tipos são conferidos antes do `next build` (`next typegen && tsc --noEmit`), não junto, e ela usa um núcleo só, porque
-dentro do container o Node e o Turbopack veem todos os núcleos da máquina e abrem processos por núcleo (numa máquina
-com 16 passava de 2 GB e o painel matava a compilação: código 137, "Out of memory"). Com RAM sobrando, a variável
-`TURBO_TASKS_AVAILABLE_PARALLELISM` no painel (ex.: `4`) deixa a compilação mais rápida.
+Use um egg de Node.js (versão 20.9 ou mais nova) com pelo menos **1,5 GB de RAM**. A compilação cabe em ~1,1 GB
+(contando o cache de arquivos, como o painel conta): os tipos são conferidos antes do `next build`
+(`next typegen && tsc --noEmit`), não junto, e ela usa um núcleo só, porque dentro do container o Node e o Turbopack
+veem todos os núcleos da máquina e abrem processos e linhas por núcleo, cada linha guardando memória já liberada (numa
+máquina grande passava de 2 GB e o painel matava a compilação: código 137, "Out of memory"). O `deploy/start.cjs`
+define na compilação `TURBO_TASKS_AVAILABLE_PARALLELISM=1`, `TOKIO_WORKER_THREADS=1`, `RAYON_NUM_THREADS=1`,
+`MIMALLOC_PURGE_DELAY=0` e `MIMALLOC_ARENA_EAGER_COMMIT=0`; com RAM sobrando, `TURBO_TASKS_AVAILABLE_PARALLELISM` e
+`TOKIO_WORKER_THREADS` no painel (ex.: `4`) deixam a compilação mais rápida.
 
 1. Copie [`deploy/iniciar.cjs`](deploy/iniciar.cjs) para a raiz do servidor (gerenciador de arquivos → novo arquivo
    `iniciar.cjs`) e use **Main file**: `iniciar.cjs`. A cada inicialização ele baixa a versão mais nova do GitHub
