@@ -35,11 +35,19 @@ const built = fs.existsSync(path.join(".next", "BUILD_ID")) && fs.existsSync(sta
 if (!built) {
   // código novo pode trazer dependências novas
   run(npm, ["install", "--include=dev", "--no-audit", "--no-fund"]);
-  // O Turbopack abre linhas e processos de Node (para o loader do Tailwind) por núcleo, e dentro do container ele vê
-  // os núcleos da máquina inteira: com mais núcleos, mais memória (com 4, ~1,5 GB; com muitos, passa de 2 GB e o
-  // painel mata a compilação). Com 1 fica em ~1,25 GB em qualquer máquina e demora uns 15 s a mais. Para usar mais
-  // núcleos (com RAM sobrando), defina TURBO_TASKS_AVAILABLE_PARALLELISM no painel.
-  process.env.TURBO_TASKS_AVAILABLE_PARALLELISM ||= "1";
+  // Memória da compilação. Dentro do container o Turbopack vê os núcleos da máquina inteira e abre, por núcleo,
+  // tarefas, linhas (tokio, rayon) e processos de Node (para o loader do Tailwind); cada linha guarda memória já
+  // liberada no alocador (mimalloc). Com muitos núcleos a compilação passava de 2 GB e o painel a matava (código 137).
+  // Com uma linha e o alocador devolvendo a memória na hora, ela cabe em ~1,1 GB (contando o cache de arquivos) e
+  // demora uns 15 s a mais. Qualquer uma delas definida no painel vale no lugar destas.
+  const pouca = {
+    TURBO_TASKS_AVAILABLE_PARALLELISM: "1",
+    TOKIO_WORKER_THREADS: "1",
+    RAYON_NUM_THREADS: "1",
+    MIMALLOC_PURGE_DELAY: "0",
+    MIMALLOC_ARENA_EAGER_COMMIT: "0",
+  };
+  for (const [k, v] of Object.entries(pouca)) process.env[k] ||= v;
   run(npm, ["run", "build"]);
   fs.writeFileSync(stampFile, version);
 } else console.log("\nCódigo sem mudanças: usando a compilação anterior.");
