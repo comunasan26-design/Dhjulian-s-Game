@@ -343,6 +343,15 @@ export async function cardMesh(d: CardDef): Promise<THREE.Mesh> {
   return m;
 }
 
+/** uma carta vista só de costas (nas mãos dos outros: ninguém vê a frente) */
+export function backMesh(deck: CardDef["deck"]): THREE.Mesh {
+  edge ??= new THREE.MeshStandardMaterial({ color: 0xd8c7a2, roughness: 0.8 });
+  const b = backMat(deck);
+  const m = new THREE.Mesh(geo, [edge, edge, edge, edge, b, b]);
+  m.castShadow = true;
+  return m;
+}
+
 /** costas de um baralho (sem frente: para as pilhas) */
 export function deckMesh(deck: CardDef["deck"], count: number): THREE.Group {
   edge ??= new THREE.MeshStandardMaterial({ color: 0xd8c7a2, roughness: 0.8 });

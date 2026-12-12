@@ -62,13 +62,14 @@ const REF: Record<string, { sheet: string; crops: [number, number, number, numbe
 
 /**
  * Animações da biblioteca do Meshy (ids de https://docs.meshy.ai/en/api/animation-library), na ordem dos clipes no
- * arquivo: andar sem sair do lugar (o caminho é feito no jogo, em volta das cadeiras), em pé parado, duas formas de
- * sentar a partir de em pé (de costas para a cadeira) e sentado parado.
+ * arquivo: andar sem sair do lugar (o caminho é feito no jogo, em volta das cadeiras), em pé parado, sentar a partir de
+ * em pé (de costas para a cadeira), sentado parado e os gestos sentado: palmas e joinha (a lista inteira também está
+ * em GET /openapi/v1/animations/library).
  */
-const ACTIONS = { f: [613, 0, 57, 58, 32], m: [613, 0, 57, 58, 33], n: [613, 0, 57, 58, 32] } as const;
-export const CLIPS = ["andar", "parado", "sentar", "sentar2", "sentado"] as const;
-/** os clipes que vão para o jogo ("sentar2", que anda antes de sentar, ficou de fora) */
-const USADOS = ["andar", "parado", "sentar", "sentado"];
+const ACTIONS = { f: [613, 0, 57, 32, 354, 357], m: [613, 0, 57, 33, 354, 357], n: [613, 0, 57, 32, 354, 357] } as const;
+export const CLIPS = ["andar", "parado", "sentar", "sentado", "palmas", "joinha"] as const;
+/** os clipes que vão para o jogo */
+const USADOS: readonly string[] = CLIPS;
 type Kind = keyof typeof ACTIONS;
 const SRC: Record<Kind, string> = { f: "public/personagem/boneca-baixa.glb", m: "public/personagem/boneco-baixa.glb", n: "public/personagem/noite-baixa.glb" };
 

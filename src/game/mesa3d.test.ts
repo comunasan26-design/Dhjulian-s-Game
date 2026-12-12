@@ -62,12 +62,13 @@ describe("mesa da sala de depuração", () => {
     expect(applyMesa3D(s, "x", { t: "comprar", deck: "door" }, rng())).toMatch(/não está/);
   });
 
-  it("os bots põem cartas na frente do lugar deles, sem gestos aleatórios", () => {
+  it("os bots põem cartas na frente do lugar deles (e às vezes fazem um emote)", () => {
     const s = createMesa3D([humans[0]], [{ id: "bot-1", name: "Grimbold" }], rng(), 0);
     expect(stepMesa3DBots(s, rng(), 1000)).toBe(false);
     const r = rng(7);
     for (let t = 0; t < 40; t++) stepMesa3DBots(s, r, s.botNextAt);
-    expect(s.table.length).toBeGreaterThan(30);
+    expect(s.table.length).toBeGreaterThan(22);
+    expect(s.emotes?.every((e) => e.by === "bot-1" && e.e !== "dedo")).toBe(true);
     const l = lugares(2)[1];
     for (const c of s.table) {
       expect(c.by).toBe("bot-1");
@@ -76,5 +77,28 @@ describe("mesa da sala de depuração", () => {
       expect(Math.hypot(c.x - l.x, c.z - l.z)).toBeLessThan(Math.hypot(c.x - o.x, c.z - o.z));
     }
     expect(s.hands["bot-1"].length).toBeGreaterThan(0);
+  });
+
+  it("cartas na mesa e emotes (um de cada vez; os outros veem pela lista)", () => {
+    const s = createMesa3D(humans, [], rng(), 0);
+    expect(applyMesa3D(s, "a", { t: "mao", naMesa: true }, rng(), 0)).toBeNull();
+    expect(s.seats[0].maoNaMesa).toBe(true);
+    expect(mesa3dView(s, "b", 0).seats[0].maoNaMesa).toBe(true);
+    expect(applyMesa3D(s, "a", { t: "mao", naMesa: false }, rng(), 0)).toBeNull();
+    expect(s.seats[0].maoNaMesa).toBeUndefined();
+    expect(applyMesa3D(s, "a", { t: "emote", e: "palmas" }, rng(), 1000)).toBeNull();
+    expect(applyMesa3D(s, "a", { t: "emote", e: "joinha" }, rng(), 2000)).toMatch(/Espere/);
+    expect(applyMesa3D(s, "b", { t: "emote", e: "dedo" }, rng(), 2000)).toBeNull();
+    expect(applyMesa3D(s, "a", { t: "emote", e: "joinha" }, rng(), 4500)).toBeNull();
+    // (um emote que não existe)
+    expect(applyMesa3D(s, "a", { t: "emote", e: "x" as never }, rng(), 9000)).toMatch(/inválido/);
+    const v = mesa3dView(s, "b", 5000);
+    expect(v.emotes.map((e) => [e.id, e.by, e.e])).toEqual([
+      [1, "a", "palmas"],
+      [2, "b", "dedo"],
+      [3, "a", "joinha"],
+    ]);
+    // depois de um tempo saem da lista
+    expect(mesa3dView(s, "b", 13_000).emotes.map((e) => e.id)).toEqual([3]);
   });
 });
