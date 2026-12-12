@@ -239,13 +239,19 @@ quando outra pessoa chega, e uma partida que ficou sem ninguém volta para a sal
   até a barriga ficar a um palmo da beirada. Ninguém atravessa a mesa, as cadeiras ou os outros. A câmera gira em
   volta da mesa e depois vai para os seus olhos ("Pular" adianta; quem volta para a sala depois de 30 s já encontra todos sentados).
 - **Cartas** (`cartas.ts`): caixas finas com a frente desenhada num canvas (moldura de metal, arte, textos) e o verso
-  do baralho. As cartas da mão ficam em leque embaixo da tela (desenhadas por cima de tudo); arraste uma até a mesa
-  (ela cai onde você soltar, por cima do que estiver embaixo) ou toque nela para jogar num lugar livre na sua frente.
+  do baralho. As cartas da mão ficam em leque, em 3D, presas na sua mão esquerda (embaixo à esquerda da tela; a carta
+  nova entra por cima e desce no lugar dela, sem passar pelo polegar); arraste uma até a mesa (ela cai onde você
+  soltar, por cima do que estiver embaixo) ou toque nela para jogar num lugar livre na sua frente e à vista (nunca
+  atrás do leque).
   Toque num monte para comprar e numa carta da mesa para pegá-la de volta; arrastar fora das cartas olha em volta.
   Tudo vai para o servidor e os outros veem; quando outra pessoa (ou um bot) joga, o braço dela leva a carta até a
   mesa (IK de dois ossos por cima da animação). Os bots põem cartas na mesa e às vezes batem palmas ou fazem joinha.
 - **Primeira pessoa**: do seu personagem só aparecem os antebraços e as mãos (o resto some no shader); a mão
-  esquerda segura o leque das cartas e a direita fica na mesa. Os outros seguram um leque com o verso das cartas.
+  esquerda segura o leque das cartas e a direita fica na mesa. Os outros seguram, na frente do peito, um leque com o
+  verso das cartas. A mão que segura é uma mão modelada no Meshy (`public/sala3d/mao-<tipo>-cartas.glb`, vazia: a
+  fenda entre o polegar e os dedos foi medida no preparo) e as cartas do jogo ficam presas nessa fenda: o braço vai
+  até lá por IK (com a orientação da mão e o cotovelo girando para fora, sem passar pelo corpo) e, quanto mais cartas,
+  mais finas elas ficam para caber na fenda.
 - **Botões** (embaixo à esquerda): **Cartas na mesa** deixa a mão num montinho virado para baixo na sua frente (a
   mão leva o leque até lá; tocar no montinho, comprar ou o mesmo botão pega de volta) e **Emotes**: dedo do meio,
   joinha e bater palmas. Os outros veem (o servidor guarda os últimos emotes). Um emote só usa uma mão vazia: as palmas
@@ -253,7 +259,9 @@ quando outra pessoa chega, e uma partida que ficou sem ninguém volta para a sal
   modelo tem os dedos colados): no joinha e no dedo do meio a mão direita é trocada, enquanto o braço está no alto, por
   uma mão modelada no Meshy a partir da mão de cada personagem (`public/sala3d/mao-<tipo>-<gesto>.glb`: a mesma pele,
   ou a luva preta da Noite de gala, o mesmo jeito e as mesmas proporções); o punho e a pulseira do personagem ficam e
-  cobrem a emenda. O Meshy não tem animação de dedo do meio: ele usa o mesmo movimento de braço do joinha.
+  cobrem a emenda. O Meshy não tem animação de dedo do meio: ele usa o mesmo movimento de braço do joinha. No joinha
+  a mão gira 150° no eixo do antebraço: quem está na mesa vê o polegar para cima de frente e você, na primeira pessoa,
+  vê as costas da mão (antes a mão ficava virada para você, como se o braço torcesse).
 
 Para gerar os modelos de novo (créditos do Meshy: ≈ 30 por móvel; por personagem, 5 do rigging + 3 por animação):
 
@@ -272,7 +280,7 @@ npx tsx scripts/sala3d.mts preparar
 Os arquivos brutos ficam em `.meshy/sala3d/` (fora do git); `preparar` grava `public/sala3d/` (mesa, cadeira, livro
 e, de cada personagem, só a malha com o esqueleto e as animações).
 
-As mãos dos gestos (≈ 42 créditos cada: imagem → imagem e imagem → 3D). Primeiro, fotos da mão direita de hoje de cada
+As mãos dos gestos e a mão esquerda das cartas (≈ 42 créditos cada: imagem → imagem e imagem → 3D). Primeiro, fotos da mão direita de hoje de cada
 personagem, de quatro lados (com o Blender como módulo do Python, `python3.11 -m pip install bpy==4.4.0`):
 
 ```bash
@@ -280,14 +288,15 @@ python3.11 -I scripts/maos.py ref
 ```
 
 O Meshy desenha cada gesto com essas fotos de exemplo e faz o 3D (o dedo do meio usa também a imagem do joinha do
-mesmo personagem):
+mesmo personagem; a mão das cartas usa as fotos espelhadas, porque é a esquerda). Dá para pedir só alguns
+(`f-cartas`, `m-joinha`...), só a imagem para conferir (`--imagem`) ou só o 3D da imagem que já está lá (`--3d`):
 
 ```bash
 MESHY_API_KEY=... npx tsx scripts/sala3d.mts maos
 ```
 
-E o preparo: o pulso no eixo do antebraço, o tamanho da mão do personagem, a cor e a aspereza da pele dele e menos
-triângulos (`public/sala3d/mao-*.glb`):
+E o preparo: o pulso no eixo do antebraço, o tamanho da mão do personagem, a cor e a aspereza da pele dele, menos
+triângulos e, na mão das cartas, a fenda onde elas ficam (`public/sala3d/mao-*.glb`):
 
 ```bash
 python3.11 -I scripts/maos.py preparar
