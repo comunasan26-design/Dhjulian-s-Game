@@ -4,8 +4,8 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "tsx scripts/cartas.mts validar && prisma generate && next build",
-    "vercel-build": "tsx scripts/cartas.mts validar && prisma generate && prisma migrate deploy && next build",
+    "build": "tsx scripts/cartas.mts validar && prisma generate && next typegen && tsc --noEmit && next build",
+    "vercel-build": "tsx scripts/cartas.mts validar && prisma generate && prisma migrate deploy && next typegen && tsc --noEmit && next build",
     "start": "next start",
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
