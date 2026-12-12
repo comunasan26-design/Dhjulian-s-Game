@@ -25,6 +25,14 @@ import { BONECO_URLS } from "./boneco-arquivo";
 import { NOITE_URLS } from "./noite-arquivo";
 import { HAIR_RGB } from "./hair";
 
+/** um móvel que a pele não atravessa (sala 3D: src/components/sala3d/solido.ts) */
+export interface SolidoPele {
+  readonly solido: { readonly min: THREE.Vector3; readonly cel: number; readonly nx: number; readonly ny: number; readonly nz: number; textura(): THREE.Data3DTexture };
+  /** do mundo para o espaço do modelo, e a matriz das normais */
+  readonly inv: THREE.Matrix4;
+  readonly lin: THREE.Matrix3;
+}
+
 /** dados que o script de preparo grava em `extras` do nó "corpo" */
 interface Extras {
   altura: number;
@@ -188,42 +196,103 @@ for (int k = 0; k < 4; k++) {
 #endif`;
 
 /**
- * A roupa não atravessa a cadeira (as saias, sentada): depois do esqueleto, cada vértice dentro de uma das caixas
- * (no mundo: uCaixa leva para o espaço da caixa, de meia-medida uCaixaH; uCaixaI volta) logo abaixo do tampo sobe
- * para ele, e o que fica mais fundo some (no fragmento). Assim o pano fica em cima do assento e cai pelos lados e pela
- * frente dele, e embaixo do assento não aparece nada.
+ * A pele e a roupa não entram nos móveis (sala 3D): os sólidos (até 6: a mesa, a cadeira e os livros de quem senta)
+ * são campos de distância com sinal em texturas 3D (uSolA, uSolB, uSolC: um por modelo; uSolMin e uSolTam, a grade no
+ * espaço do modelo; uSolCel, a célula). Cada um leva do mundo para o espaço do modelo (uSolInv), e uSolLin é a matriz
+ * das normais (a escala pode mudar por eixo). Depois do esqueleto e do pano, o vértice que fica dentro de um sólido (ou
+ * a menos de uSolFolga dele) sai pela direção em que a distância cresce: o pano encosta na madeira, a coxa no assento.
+ * E nada fica abaixo do chão (uChao).
  */
-const CAIXA_GLSL = /* glsl */ `
+const SOLIDO_DECL = /* glsl */ `
+uniform highp sampler3D uSolA, uSolB, uSolC;
+uniform float uSolT[6];
+uniform mat4 uSolInv[6];
+uniform mat3 uSolLin[6];
+uniform vec3 uSolMin[3], uSolTam[3];
+uniform float uSolCel[3];
+uniform float uSolFolga, uChao;
+float solD(int k, vec3 q) {
+  if (k == 0) return textureLod(uSolA, q, 0.0).r;
+  if (k == 1) return textureLod(uSolB, q, 0.0).r;
+  return textureLod(uSolC, q, 0.0).r;
+}
+// a distância (no espaço do modelo) do ponto w do mundo ao sólido i, de modelo k (fora da grade: longe)
+float solDe(int i, int k, vec3 w) {
+  vec3 q = ((uSolInv[i] * vec4(w, 1.0)).xyz - uSolMin[k]) / uSolTam[k];
+  if (any(lessThan(q, vec3(0.0))) || any(greaterThan(q, vec3(1.0)))) return 1.0;
+  return solD(k, q);
+}`;
+const SOLIDO_GLSL = /* glsl */ `
 #ifdef USE_SKINNING
 {
-  vec3 w = (modelMatrix * vec4(transformed, 1.0)).xyz;
-  bool mexeu = false;
-  for (int i = 0; i < 3; i++) {
-    vec3 h = uCaixaH[i];
-    if (h.x <= 0.0) continue;
-    vec3 p = (uCaixa[i] * vec4(w, 1.0)).xyz;
-    vec3 d = h - abs(p);
-    if (d.x <= 0.0 || d.y <= 0.0 || d.z <= 0.0) continue;
-    if (d.y >= 0.12 || p.y <= 0.0) continue;
-    p.y = h.y;
-    w = (uCaixaI[i] * vec4(p, 1.0)).xyz;
-    mexeu = true;
+  vec3 solW = (modelMatrix * vec4(transformed, 1.0)).xyz;
+  // (o pano: onde as partículas dele estão, fora dos móveis. No meio de uma tábua fina a distância não diz para que
+  // lado sair, e mais fundo que a metade dela, ela manda sair do outro lado: o vértice vai para junto delas)
+  bool solPano = uPanoOn > 0.5 && panoW.x > 0.0;
+  vec3 solCola = solPano ? (modelMatrix * vec4(panoMix(2.0), 1.0)).xyz : vec3(0.0);
+  vec3 solUma = solPano ? (modelMatrix * vec4(panoTex(panoI.x, 2.0).xyz, 1.0)).xyz : vec3(0.0);
+  bool solMexeu = false;
+  for (int i = 0; i < 6; i++) {
+    if (uSolT[i] < 0.5) continue;
+    int k = int(uSolT[i] + 0.5) - 1;
+    vec3 solQ = ((uSolInv[i] * vec4(solW, 1.0)).xyz - uSolMin[k]) / uSolTam[k];
+    if (any(lessThan(solQ, vec3(0.0))) || any(greaterThan(solQ, vec3(1.0)))) continue;
+    float d = solD(k, solQ);
+    if (d > 0.03) continue;
+    vec3 e = vec3(uSolCel[k]) / uSolTam[k];
+    vec3 g = vec3(
+      solD(k, solQ + vec3(e.x, 0.0, 0.0)) - solD(k, solQ - vec3(e.x, 0.0, 0.0)),
+      solD(k, solQ + vec3(0.0, e.y, 0.0)) - solD(k, solQ - vec3(0.0, e.y, 0.0)),
+      solD(k, solQ + vec3(0.0, 0.0, e.z)) - solD(k, solQ - vec3(0.0, 0.0, e.z)));
+    float gl = length(g);
+    vec3 nw = uSolLin[i] * (g / max(gl, 1e-9));
+    float sl = length(nw);
+    float dw = d / max(sl, 1e-9);
+    if (dw >= uSolFolga) continue;
+    vec3 sai = solW + nw * ((uSolFolga - dw) / max(sl, 1e-9));
+    // (o pano: se a saída fica do outro lado da tábua, longe das partículas, ou não há saída, vai para junto delas; na
+    // quina, a média delas pode cair dentro: então para junto da mais perto)
+    vec3 alvo = solDe(i, k, solCola) > 0.0 ? solCola : solUma;
+    bool cola = solPano && solDe(i, k, alvo) > 0.0 && (gl < 1.2 * uSolCel[k] || solDe(i, k, 0.5 * (sai + alvo)) < 0.0);
+    if (cola) solW = alvo;
+    else if (gl < 1e-6) continue;
+    else solW = sai;
+    solMexeu = true;
   }
-  if (mexeu) transformed = (inverse(modelMatrix) * vec4(w, 1.0)).xyz;
-  vMundo = w;
+  // e o chão (na sala, y = uChao no mundo)
+  if (solW.y < uChao + 0.001) {
+    solW.y = uChao + 0.001;
+    solMexeu = true;
+  }
+  if (solMexeu) transformed = (inverse(modelMatrix) * vec4(solW, 1.0)).xyz;
 }
-#else
-vMundo = (modelMatrix * vec4(transformed, 1.0)).xyz;
 #endif`;
 
-/** e o que ficou mais fundo dentro de uma caixa (a saia embaixo do assento) não aparece */
-const CAIXA_FRAG_GLSL = /* glsl */ `
-for (int i = 0; i < 3; i++) {
-  vec3 h = uCaixaH[i];
-  if (h.x <= 0.0) continue;
-  vec3 p = (uCaixa[i] * vec4(vMundo, 1.0)).xyz;
-  if (all(lessThan(abs(p), h - vec3(0.004, 0.012, 0.004)))) discard;
+/**
+ * O pano da saia: cada vértice anda o que as 3 partículas mais perto andaram (panoI, panoW: quais e quanto; peso 0,
+ * não é da saia) e a normal gira junto. A textura uPano tem, por partícula, o deslocamento e a mudança da normal (no
+ * espaço da malha, depois do esqueleto).
+ */
+const PANO_GLSL = /* glsl */ `
+uniform highp sampler2D uPano;
+uniform float uPanoOn;
+attribute vec3 panoI;
+attribute vec3 panoW;
+vec4 panoTex(float i, float o) {
+  float k = max(i, 0.0) * 3.0 + o;
+  return texelFetch(uPano, ivec2(int(mod(k, 1024.0)), int(k / 1024.0)), 0);
+}
+vec3 panoMix(float o) {
+  return panoW.x * panoTex(panoI.x, o).xyz + panoW.y * panoTex(panoI.y, o).xyz + panoW.z * panoTex(panoI.z, o).xyz;
 }`;
+const PANO_NORMAL_GLSL = /* glsl */ `
+#ifdef USE_SKINNING
+if (uPanoOn > 0.5 && panoW.x > 0.0) objectNormal = normalize(objectNormal) + panoMix(1.0);
+#endif`;
+const PANO_POS_GLSL = /* glsl */ `
+#ifdef USE_SKINNING
+if (uPanoOn > 0.5 && panoW.x > 0.0) transformed += panoMix(0.0);
+#endif`;
 
 /**
  * Onde recolorir o cabelo do boneco (o cabelo está na mesma malha do corpo). vHair: 1 nas faces do cabelo (todas: as
@@ -262,12 +331,28 @@ export class DollModel {
     uTopo: { value: -1 },
     /** e o que fica mesmo acima dela: os vértices desses ossos (antebraços e mãos; índices do esqueleto) */
     uBraco: { value: new THREE.Vector4(-1, -1, -1, -1) },
-    /** mãos trocadas por outra malha (num gesto): os vértices desses ossos somem */
+    /**
+     * mãos trocadas por outra malha (num gesto): os vértices desses ossos somem, só do lado de fora do plano uMaoPlano
+     * (na posição neutra: normal em xyz, distância em w; o punho e a pulseira, antes dele, ficam)
+     */
     uSemMao: { value: new THREE.Vector2(-1, -1) },
-    /** caixas sólidas (a cadeira de quem senta): o que entra nelas sai pela face mais perto (menos por baixo) */
-    uCaixa: { value: [new THREE.Matrix4(), new THREE.Matrix4(), new THREE.Matrix4()] },
-    uCaixaI: { value: [new THREE.Matrix4(), new THREE.Matrix4(), new THREE.Matrix4()] },
-    uCaixaH: { value: [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()] },
+    uMaoPlano: { value: new THREE.Vector4(0, 0, 0, -1) },
+    /** o pano da saia (sala 3D, src/components/sala3d/pano.ts): 3 texels por partícula, o deslocamento, a normal e onde ela está */
+    uPano: { value: null as THREE.Texture | null },
+    uPanoOn: { value: 0 },
+    /** os móveis sólidos (sala 3D): veja SOLIDO_GLSL */
+    uSolA: { value: null as THREE.Data3DTexture | null },
+    uSolB: { value: null as THREE.Data3DTexture | null },
+    uSolC: { value: null as THREE.Data3DTexture | null },
+    uSolT: { value: [0, 0, 0, 0, 0, 0] },
+    uSolInv: { value: Array.from({ length: 6 }, () => new THREE.Matrix4()) },
+    uSolLin: { value: Array.from({ length: 6 }, () => new THREE.Matrix3()) },
+    uSolMin: { value: [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()] },
+    uSolTam: { value: [new THREE.Vector3(1, 1, 1), new THREE.Vector3(1, 1, 1), new THREE.Vector3(1, 1, 1)] },
+    uSolCel: { value: [1, 1, 1] },
+    uSolFolga: { value: 0.003 },
+    /** o chão (no mundo): nada fica abaixo dele; bem embaixo, nenhum */
+    uChao: { value: -1e6 },
     uHair: { value: new THREE.Color() },
     uHairMix: { value: 0 },
     uHairLum: { value: 0.3 },
@@ -388,20 +473,19 @@ export class DollModel {
       sh.vertexShader = sh.vertexShader
         .replace(
           "#include <common>",
-          "#include <common>\nattribute vec3 rest;\nvarying vec3 vRest;\nuniform vec4 uBraco;\nuniform vec2 uSemMao;\nuniform mat4 uCaixa[3], uCaixaI[3];\nuniform vec3 uCaixaH[3];\nvarying vec3 vMundo;\nvarying float vBraco, vSemMao;\n#ifdef HAIR_ATTR\nattribute float hairw;\nvarying float vHair;\n#endif",
+          `#include <common>\nattribute vec3 rest;\nvarying vec3 vRest;\nuniform vec4 uBraco;\nuniform vec2 uSemMao;\nvarying float vBraco, vSemMao;\n#ifdef HAIR_ATTR\nattribute float hairw;\nvarying float vHair;\n#endif\n${PANO_GLSL}\n${SOLIDO_DECL}`,
         )
         .replace("#include <begin_vertex>", `#include <begin_vertex>\nvRest = rest;\n${BRACO_GLSL}\n#ifdef HAIR_ATTR\nvHair = hairw;\n#endif`)
-        .replace("#include <skinning_vertex>", `#include <skinning_vertex>\n${CAIXA_GLSL}`);
+        .replace("#include <skinnormal_vertex>", `#include <skinnormal_vertex>\n${PANO_NORMAL_GLSL}`)
+        .replace("#include <skinning_vertex>", `#include <skinning_vertex>\n${PANO_POS_GLSL}\n${SOLIDO_GLSL}`);
       let f = sh.fragmentShader.replace(
         "#include <common>",
         `#include <common>
 ${CUT_GLSL}
 uniform vec3 uHair, uHairBase, uIris, uEyeL, uEyeR;
 uniform float uTopo;
+uniform vec4 uMaoPlano;
 varying float vBraco, vSemMao;
-varying vec3 vMundo;
-uniform mat4 uCaixa[3];
-uniform vec3 uCaixaH[3];
 uniform float uHairMix, uHairLum, uHairGamma, uHairKnee, uIrisLum, uEyeRad, uMono, uHairline;
 uniform vec4 uLidS[2];
 uniform vec3 uLidLow[2], uLidHigh[2], uLidLash[2], uLidSkin[2];
@@ -509,7 +593,7 @@ diffuseColor *= sampledDiffuseColor;
 diffuseColor.rgb = mix(diffuseColor.rgb, mix(uHairBase, uHair, uHairMix) * 0.45, smoothstep(uHairline - 0.03, uHairline + 0.006, vRest.y));`,
         );
       }
-      f = f.replace("void main() {", `void main() {\n  if ((uTopo > 0.0 && vRest.y > uTopo && vBraco < 0.5) || vSemMao > 0.5) discard;\n${CAIXA_FRAG_GLSL}`);
+      f = f.replace("void main() {", `void main() {\n  if ((uTopo > 0.0 && vRest.y > uTopo && vBraco < 0.5) || (vSemMao > 0.5 && dot(vRest, uMaoPlano.xyz) > uMaoPlano.w)) discard;`);
       sh.fragmentShader = f;
     };
     m.customProgramCacheKey = () => `boneca-${kind}${hairAttr ? "-cabelo" : ""}${this.grayIris ? "-cinza" : ""}`;
@@ -558,27 +642,58 @@ diffuseColor.rgb = mix(diffuseColor.rgb, mix(uHairBase, uHair, uHairMix) * 0.45,
     this.uni.uBraco.value.set(bracos[0] ?? -1, bracos[1] ?? -1, bracos[2] ?? -1, bracos[3] ?? -1);
   }
 
-  /** troca as mãos desses ossos (índices do esqueleto) por outra malha: as do modelo somem; `[]` volta */
-  semMao(ossos: number[]) {
+  /**
+   * troca as mãos desses ossos (índices do esqueleto) por outra malha: as do modelo somem (com `plano`, só o que fica
+   * do lado de fora dele, na posição neutra: normal e distância); `[]` volta
+   */
+  semMao(ossos: number[], plano?: THREE.Plane) {
     this.uni.uSemMao.value.set(ossos[0] ?? -1, ossos[1] ?? -1);
+    if (plano) this.uni.uMaoPlano.value.set(plano.normal.x, plano.normal.y, plano.normal.z, -plano.constant);
+    else this.uni.uMaoPlano.value.set(0, 0, 0, -1);
+  }
+
+  /** liga o pano da saia (a textura dele) ou desliga (`null`: a saia segue o esqueleto) */
+  pano(tex: THREE.Texture | null) {
+    this.uni.uPano.value = tex;
+    this.uni.uPanoOn.value = tex ? 1 : 0;
   }
 
   /**
-   * caixas sólidas no mundo (até 3) que a roupa não atravessa: `para` leva do mundo para o espaço da caixa (o meio
-   * dela na origem), `meia` são as meias-medidas nesse espaço; sem nada, nenhuma
+   * os móveis que a pele e a roupa não atravessam (até 6; os primeiros valem): cada um com o campo do modelo dele (até 3
+   * modelos diferentes) e as matrizes do mundo para o modelo (`inv`) e das normais (`lin`); `[]`, nenhum
    */
-  caixas(lista: { para: THREE.Matrix4; meia: THREE.Vector3 }[]) {
+  solidos(lista: readonly SolidoPele[]) {
     const u = this.uni;
-    for (let i = 0; i < 3; i++) {
+    const campos: SolidoPele["solido"][] = [];
+    for (let i = 0; i < 6; i++) {
       const c = lista[i];
-      if (!c) {
-        u.uCaixaH.value[i].set(0, 0, 0);
+      let k = c ? campos.indexOf(c.solido) : -1;
+      if (c && k < 0 && campos.length < 3) {
+        k = campos.push(c.solido) - 1;
+        const t = c.solido.textura();
+        if (k === 0) u.uSolA.value = t;
+        else if (k === 1) u.uSolB.value = t;
+        else u.uSolC.value = t;
+        u.uSolMin.value[k].copy(c.solido.min);
+        u.uSolTam.value[k].set(c.solido.nx, c.solido.ny, c.solido.nz).multiplyScalar(c.solido.cel);
+        u.uSolCel.value[k] = c.solido.cel;
+      }
+      if (!c || k < 0) {
+        u.uSolT.value[i] = 0;
         continue;
       }
-      u.uCaixa.value[i].copy(c.para);
-      u.uCaixaI.value[i].copy(c.para).invert();
-      u.uCaixaH.value[i].copy(c.meia);
+      u.uSolT.value[i] = k + 1;
+      u.uSolInv.value[i].copy(c.inv);
+      u.uSolLin.value[i].copy(c.lin);
     }
+    this.solidosPele = lista.slice(0, 6);
+  }
+  /** os móveis de agora (para conferir) */
+  solidosPele: readonly SolidoPele[] = [];
+
+  /** a altura do chão no mundo (nada da pele e da roupa fica abaixo dela); `null`, sem chão */
+  chao(y: number | null) {
+    this.uni.uChao.value = y ?? -1e6;
   }
 
   dispose() {
