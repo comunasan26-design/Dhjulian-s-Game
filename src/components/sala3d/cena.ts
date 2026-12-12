@@ -13,6 +13,9 @@
  *   só por uma pessoa. A câmera roda em volta da mesa e depois vai para os seus olhos.
  * - Cartas: o estado vem do servidor (`sync`). As suas jogadas aparecem na hora e vão para o servidor (`acao`); as
  *   dos outros (e dos bots) aparecem com o braço da pessoa levando a carta até a mesa.
+ * - Leque: as cartas da mão ficam em 3D na mão esquerda de cada um, presas entre o polegar e os dedos da mão que
+ *   segura (`Personagem.pega`), com a frente para os olhos de quem segura (as suas, na frente da câmera; as dos
+ *   outros, só as costas). Para pôr na mesa, a mão fecha o leque, vira o maço para baixo e solta no montinho.
  */
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
@@ -50,8 +53,17 @@ const HIP_UP = 0.09;
 const BOOK_T = 0.09;
 /** as cartas na mesa são maiores que as de verdade (para ler de longe) */
 const TABLE_S = 1.6;
-/** distância da mão até os olhos */
+/** a carta que você arrasta fora da mesa vai tão longe dos olhos (metros) */
 const HAND_D = 0.36;
+/**
+ * Seu leque: onde a mão prende o maço, no espaço da câmera (metros para 1,7 m): um pouco à esquerda e abaixo do meio
+ * da tela, como quem olha as próprias cartas (mais perto se o braço não alcançar)
+ */
+const LEQUE_CAM = new THREE.Vector3(-0.07, -0.17, -0.4);
+/** as cartas na mão são maiores que as de verdade (como as da mesa, para ler) */
+const S_LEQUE = 1.3;
+/** a carta que chega ao leque fica tanto (s) por cima do lugar dela e desce em tanto (s) */
+const CHEGA = [0.32, 0.3] as const;
 /** depois disto (ms) do começo da mesa, quem chega já encontra todo mundo sentado */
 const INTRO_MS = 30_000;
 const TAU = Math.PI * 2;
@@ -62,6 +74,42 @@ const smooth = (t: number) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 /** carta deitada com o alto dela apontando para `rot` (rotação em y) */
 const cardQ = (rot: number) => new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2, rot + Math.PI, 0, "YXZ"));
+const EIXO_Y = new THREE.Vector3(0, 1, 0), EIXO_Z = new THREE.Vector3(0, 0, 1);
+
+/** onde uma carta fica no leque: posição, giro, tamanho e o quanto da espessura dela (`z`) */
+interface NoLeque {
+  p: THREE.Vector3;
+  q: THREE.Quaternion;
+  s: number;
+  z: number;
+}
+
+/**
+ * O leque na mão, no espaço de onde a mão prende o maço (`Personagem.pega`, em metros para 1,7 m: x para a direita, y
+ * o alto, z a frente das cartas). Cada carta gira em volta de um ponto perto do canto de baixo à esquerda (onde o
+ * polegar aperta) e a da direita fica na frente da outra (como quem abre o leque para ver o canto de cada uma). O maço
+ * cabe na fenda entre o polegar e os dedos (com muitas cartas, elas ficam mais finas) e nenhuma carta desce até o
+ * fundo da fenda. `aberto`: 1 o leque aberto, 0 o maço fechado; `sobe`: a carta que sai do leque para cima.
+ */
+function leque(n: number, fenda: number, aberto = 1, sobe = -1): NoLeque[] {
+  const cw = CARD_W * S_LEQUE, ch = CARD_H * S_LEQUE, ct = CARD_T * S_LEQUE;
+  const passo = n > 1 ? Math.min(0.28, 1.4 / (n - 1)) * aberto : 0;
+  const meio = -0.18 * aberto;
+  const esp = n > 1 ? Math.min(ct * 1.6, (fenda - 0.002 - ct) / (n - 1)) : 0;
+  const z = n > 1 ? THREE.MathUtils.clamp((0.85 * esp) / ct, 0.2, 1) : 1;
+  const out: NoLeque[] = [];
+  let baixo = Infinity;
+  const canto = new THREE.Vector3();
+  for (let i = 0; i < n; i++) {
+    const q = new THREE.Quaternion().setFromAxisAngle(EIXO_Z, meio + ((n - 1) / 2 - i) * passo);
+    const p = new THREE.Vector3(0.25 * cw, (0.38 + (i === sobe ? 0.55 : 0)) * ch, 0).applyQuaternion(q);
+    for (const [u, v] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) baixo = Math.min(baixo, p.y + canto.set((u * cw) / 2, (v * ch) / 2, 0).applyQuaternion(q).y);
+    p.z = (i - (n - 1) / 2) * esp;
+    out.push({ p, q, s: S_LEQUE, z });
+  }
+  for (const c of out) c.p.y += 0.0015 - baixo;
+  return out;
+}
 
 /** alguém pondo uma carta na mesa: a carta sai da mão e o braço vai até o lugar dela */
 interface Gesto {
@@ -109,11 +157,13 @@ interface Ocupante {
   /** de onde o quadril começou a ajeitar (relativo à cadeira) e as mãos no assento */
   de: number;
   maos: Partial<Record<Lado, THREE.Vector3>>;
-  /** sentado: para onde cada mão vai em vez do repouso (com quanto de peso) */
-  mao: Partial<Record<Lado, { alvo: THREE.Vector3; w: number }>>;
+  /** sentado: para onde cada mão vai em vez do repouso (com quanto de peso; `q`: virada assim, como a que segura o leque) */
+  mao: Partial<Record<Lado, { alvo: THREE.Vector3; w: number; q?: THREE.Quaternion }>>;
   gestos: Gesto[];
   /** as cartas da mão: 0 no leque (na mão esquerda), 1 no montinho na mesa, no meio indo de um para o outro */
   cartasK: number;
+  /** o quanto o leque está aberto (fecha indo para a mesa) */
+  aberto: number;
   /** quer as cartas na mesa (o botão, ou o que o servidor diz dos outros) */
   naMesa: boolean;
   /** emotes esperando e o que está sendo feito (`w`: quanto da pose dele) */
@@ -133,6 +183,8 @@ interface Alvo {
   p: THREE.Vector3;
   q: THREE.Quaternion;
   s: number;
+  /** o quanto da espessura (as cartas no leque ficam mais finas se forem muitas) */
+  z?: number;
 }
 
 type Pego =
@@ -178,7 +230,12 @@ export class Sala3D {
   private lookYaw = 0;
   private lookPitch = -0.34;
 
+  /** a carta que você arrasta fora da mesa (no espaço da câmera, desenhada por cima de tudo) */
   private mao = new THREE.Group();
+  /** o seu leque, na mão esquerda: as cartas da mão (fora a que você arrasta) */
+  private lequeEu = new THREE.Group();
+  private fendaEu = 0.007;
+  private abertoEu = 1;
   private cartasMao: THREE.Mesh[] = [];
   private cartasMesa: THREE.Mesh[] = [];
   /** todas as cartas que existem na cena (pelo uid do servidor) */
@@ -214,6 +271,8 @@ export class Sala3D {
     this.scene.background = new THREE.Color(0x120c08);
     this.scene.add(this.camera);
     this.camera.add(this.mao);
+    this.lequeEu.visible = false;
+    this.scene.add(this.lequeEu);
     // luz da mão (a mesa fica na frente das cartas: sem ela a face das cartas fica no escuro)
     const lamp = new THREE.PointLight(0xffe2bc, 0.5, 1.2, 2);
     lamp.position.set(0, 0.15, 0.25);
@@ -510,7 +569,9 @@ export class Sala3D {
         maos: {},
         mao: {},
         gestos: [],
-        cartasK: seat.maoNaMesa ? 1 : 0,
+        // (as cartas começam num montinho na mesa: depois de sentar, a mão pega)
+        cartasK: 1,
+        aberto: 0,
         naMesa: !!seat.maoNaMesa,
         emotes: [],
         emote: null,
@@ -724,44 +785,52 @@ export class Sala3D {
       const x = o.mao[l];
       // (no emote a mão faz o que o clipe manda)
       const livre = o.emote && (l === "R" || DUAS_MAOS[o.emote.e]) ? 1 - o.emote.w : 1;
-      o.p.reach(x ? r.lerp(x.alvo, x.w) : r, livre, l);
+      o.p.reach(x ? r.lerp(x.alvo, x.w) : r, livre, l, x?.q, (x?.w ?? 0) * livre);
     }
   }
 
   /**
-   * A mão esquerda segura o leque das cartas (embaixo, à esquerda, atrás delas). O leque é desenhado por cima de tudo
-   * a uma distância fixa da câmera; a mão vai no mesmo raio da tela, mais perto se o braço não alcançar (quem é
-   * pequeno), e assim aparece no mesmo lugar. `w`: quanto (0, o repouso; 1, segurando).
+   * Onde a mão esquerda segura o leque: o ponto onde ela prende o maço e o giro do leque (a frente para os olhos de
+   * quem segura, o alto para cima). Você: na frente da câmera (LEQUE_CAM); os outros: na frente do peito, acima da
+   * mesa. Se o braço não alcança, o leque vem para perto dos olhos; o pulso fica acima da mesa.
    */
-  private lequeAlvo(o: Ocupante): THREE.Vector3 | null {
-    const n = this.cartasMao.filter((c) => c.visible).length;
-    if (!n) return null;
-    const cam = this.camera;
-    cam.updateMatrixWorld(true);
-    const halfH = HAND_D * Math.tan(THREE.MathUtils.degToRad(cam.fov / 2));
-    const halfW = halfH * cam.aspect;
-    const s = Math.min(1, (halfW * 2) / (CARD_W * 4.2));
-    const ch = CARD_H * s;
-    const span = Math.min(halfW * 0.94, ((n - 1) * CARD_W * s * 0.78) / 2 + CARD_W * s * 0.5);
-    // (na ponta esquerda do leque, por trás: a mão e o pulso aparecem do lado das cartas)
-    const local = new THREE.Vector3(-Math.min(span * 0.92, halfW * 0.8), -halfH + ch * 0.35, -HAND_D - 0.01);
-    const c = cam.getWorldPosition(new THREE.Vector3());
-    const dir = local.clone().applyMatrix4(cam.matrixWorld).sub(c);
-    const dist = dir.length();
-    dir.divideScalar(dist);
-    // até onde o braço vai nesse raio: |c + dir·t − ombro| = 0,92·braço
+  private pegaAlvo(o: Ocupante): { p: THREE.Vector3; q: THREE.Quaternion } | null {
+    const ps = o.p.scale;
+    let p: THREE.Vector3, olho: THREE.Vector3, cima: THREE.Vector3;
+    if (o.eu) {
+      if (this.vooK <= 0) return null;
+      const cam = this.camera;
+      cam.updateMatrixWorld(true);
+      olho = cam.getWorldPosition(new THREE.Vector3());
+      cima = new THREE.Vector3(0, 1, 0).applyQuaternion(cam.getWorldQuaternion(new THREE.Quaternion()));
+      p = LEQUE_CAM.clone().multiplyScalar(ps).applyMatrix4(cam.matrixWorld);
+    } else {
+      olho = o.p.bone("Head").addScaledVector(o.f, 0.08 * ps);
+      olho.y += 0.08 * ps;
+      cima = new THREE.Vector3(0, 1, 0);
+      p = this.ponto(o, 0.03 * ps, o.frente - o.puxada + 0.3 * ps);
+      p.y = Math.max(this.alturaMesa + 0.22 * ps, o.quadrilY + 0.42 * ps);
+    }
+    const q = this.virado(olho.clone().sub(p), cima);
     const { p: sh, len } = o.p.ombro("L");
-    const R = 0.92 * len, oc = c.clone().sub(sh);
-    const b = oc.dot(dir), disc = b * b - (oc.lengthSq() - R * R);
-    if (disc < 0) return null;
-    const t1 = -b + Math.sqrt(disc), t0 = -b - Math.sqrt(disc);
-    // (a câmera fica acima dos olhos: no raio do leque, a mão vai mais longe que as cartas, na altura do peito, e
-    // aparece um pouco menor; o leque é desenhado por cima de qualquer jeito)
-    let t = Math.min(t1, Math.max(dist, 0.5 * o.p.scale));
-    // e não entra na mesa
-    if (dir.y < 0) t = Math.min(t, (c.y - this.alturaMesa - 0.06 * o.p.scale) / -dir.y);
-    if (t < Math.max(t0, 0.05)) return null;
-    return c.addScaledVector(dir, t);
+    for (let i = 0; i < 16; i++) {
+      const a = o.p.alvoPega(p, q);
+      if (!a) break;
+      const longe = a.pulso.distanceTo(sh) > 0.9 * len;
+      const baixo = a.pulso.y < this.alturaMesa + 0.07 * ps;
+      if (!longe && !baixo) break;
+      if (longe) p.lerp(olho, 0.06);
+      if (baixo) p.y += 0.01 * ps;
+    }
+    return { p, q };
+  }
+
+  /** o giro com a frente (z) para `frente` e o alto (y) o mais perto possível de `cima` */
+  private virado(frente: THREE.Vector3, cima: THREE.Vector3) {
+    const z = frente.normalize();
+    const x = cima.clone().cross(z).normalize();
+    const y = z.clone().cross(x);
+    return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, z));
   }
 
   /** quantas cartas a pessoa tem na mão (as suas: as que já chegaram) */
@@ -776,22 +845,27 @@ export class Sala3D {
     return out;
   }
 
-  /** onde a mão esquerda segura o leque (os outros: na frente do peito, acima da mesa) */
-  private segura(o: Ocupante): THREE.Vector3 | null {
-    if (o.eu) return this.vooK > 0 ? this.lequeAlvo(o) : null;
+  /**
+   * A mão pondo o maço fechado no montinho: virado para baixo, em cima do lugar dele (o polegar fica embaixo do maço,
+   * então ele para um pouco acima da mesa e cai quando a mão solta)
+   */
+  private pegaPilha(o: Ocupante, fenda: number) {
     const ps = o.p.scale;
-    const q = this.ponto(o, 0.06 * ps, o.frente - o.puxada + 0.3 * ps);
-    q.y = Math.max(this.alturaMesa + 0.12 * ps, o.quadrilY + 0.32 * ps);
-    return q;
+    const q = cardQ(o.lugar.yaw + 0.15).multiply(new THREE.Quaternion().setFromAxisAngle(EIXO_Y, Math.PI));
+    const meio = leque(1, fenda, 0)[0].p.multiplyScalar(ps).applyQuaternion(q);
+    const p = this.lugarPilha(o).sub(meio);
+    p.y += 0.035 * ps;
+    return { p, q };
   }
 
   /**
    * As cartas da mão: no leque, na mão esquerda, ou num montinho virado para baixo na mesa. Indo para a mesa, a mão
-   * leva o leque até o lugar do montinho, solta e volta para o repouso (e o contrário para pegar).
+   * fecha o leque, leva o maço até o lugar do montinho, vira para baixo e solta (e o contrário para pegar). Você só
+   * pega as cartas quando a câmera chega nos seus olhos.
    */
   private cartasDaMao(o: Ocupante, dt: number) {
     const n = this.nCartas(o);
-    const quer = o.naMesa || (!!o.emote && DUAS_MAOS[o.emote.e]) || o.emotes.some((e) => DUAS_MAOS[e]);
+    const quer = o.naMesa || (o.eu && this.vooK < 1) || (!!o.emote && DUAS_MAOS[o.emote.e]) || o.emotes.some((e) => DUAS_MAOS[e]);
     o.cartasK = n ? THREE.MathUtils.clamp(o.cartasK + (quer ? dt : -dt) / 0.7, 0, 1) : quer ? 1 : 0;
     const k = o.cartasK;
     // o montinho (refeito quando muda o número de cartas)
@@ -807,52 +881,71 @@ export class Sala3D {
       o.nPilha = n;
     }
     if (o.pilha) o.pilha.visible = naMesa;
-    // o leque: os seus vão na frente da câmera; os dos outros, costas de cartas na mão deles
-    if (o.eu) this.mao.visible = k < 0.5;
-    else {
+    // o leque dos outros: costas de cartas (até 7)
+    if (!o.eu) {
       const m = Math.min(n, 7);
       if (m && o.nLeque !== m) {
         o.leque?.removeFromParent();
         o.leque = new THREE.Group();
-        for (let i = 0; i < m; i++) {
-          const c = backMesh(i % 2 ? "treasure" : "door");
-          const g = new THREE.Group();
-          // (cada carta gira em volta do pé dela: o leque abre de baixo)
-          c.position.set(0, CARD_H / 2, -i * CARD_T * 1.5);
-          g.rotation.z = (i - (m - 1) / 2) * -0.16;
-          g.add(c);
-          o.leque.add(g);
-        }
-        o.leque.scale.setScalar(1.25 * o.p.scale);
+        for (let i = 0; i < m; i++) o.leque.add(backMesh(i % 2 ? "treasure" : "door"));
         this.scene.add(o.leque);
         o.nLeque = m;
       }
-      if (o.leque) o.leque.visible = m > 0 && k < 0.5 && o.p.root.visible;
     }
-    // a mão esquerda
-    const segura = n ? this.segura(o) : null;
-    if (!segura || k >= 1) {
+    // a mão esquerda segura o leque (a mão do Meshy, com o maço preso entre o polegar e os dedos)
+    const alvo = n && k < 1 ? this.pegaAlvo(o) : null;
+    const segura = !!alvo && k < 0.5;
+    o.p.segurarCartas(segura);
+    const g = o.eu ? this.lequeEu : o.leque;
+    if (g) g.visible = segura && o.p.root.visible;
+    o.aberto = 1 - ease(Math.min(1, k * 2));
+    if (!alvo) {
       delete o.mao.L;
       return;
     }
-    const pilha = this.lugarPilha(o).add(new THREE.Vector3(0, 0.04 * o.p.scale, 0));
-    let alvo: THREE.Vector3, w: number;
-    if (k <= 0) [alvo, w] = [segura, o.eu ? this.vooK : 1];
-    else if (k < 0.5) [alvo, w] = [segura.lerp(pilha, ease(k * 2)), 1];
-    else [alvo, w] = [pilha, 1 - ease((k - 0.5) * 2)];
-    const m = o.mao.L;
-    if (m) {
-      m.alvo.copy(alvo);
-      m.w = w;
-    } else o.mao.L = { alvo, w };
+    const pilha = this.pegaPilha(o, o.p.pega()?.fenda ?? 0.007);
+    let p: THREE.Vector3, q: THREE.Quaternion, w: number;
+    if (k <= 0) [p, q, w] = [alvo.p, alvo.q, o.eu ? this.vooK : 1];
+    else if (k < 0.5) [p, q, w] = [alvo.p.lerp(pilha.p, ease(k * 2)), alvo.q.slerp(pilha.q, ease(k * 2)), 1];
+    else [p, q, w] = [pilha.p, pilha.q, 1 - ease((k - 0.5) * 2)];
+    // (antes de a mão do Meshy carregar, a mão do modelo vai mais ou menos para lá)
+    const a = o.p.alvoPega(p, q);
+    const m = o.mao.L ?? (o.mao.L = { alvo: new THREE.Vector3(), w: 0 });
+    m.alvo.copy(a?.pulso ?? p);
+    m.w = w;
+    if (a) m.q = a.mao;
+    else delete m.q;
   }
 
-  /** o leque dos outros acompanha a mão esquerda (de pé, a frente virada para quem segura) */
+  /**
+   * O leque acompanha a mão que segura: vai para onde ela prende o maço (sem a mão do Meshy, onde a mão devia
+   * segurar), e cada carta para o lugar dela no leque
+   */
   private poseLeque(o: Ocupante) {
-    if (!o.leque?.visible) return;
-    o.p.hand(o.leque.position, "L");
-    o.leque.position.y += 0.02 * o.p.scale;
-    o.leque.rotation.set(-0.35, o.lugar.yaw + Math.PI, 0, "YXZ");
+    const g = o.eu ? this.lequeEu : o.leque;
+    if (!g?.visible) return;
+    const pega = o.p.pega(g.position, g.quaternion);
+    if (!pega) {
+      const a = this.pegaAlvo(o);
+      if (a) {
+        g.position.copy(a.p);
+        g.quaternion.copy(a.q);
+      }
+    }
+    g.scale.setScalar(o.p.scale);
+    const fenda = pega?.fenda ?? 0.007;
+    if (o.eu) {
+      this.fendaEu = fenda;
+      this.abertoEu = o.aberto;
+      this.layoutMao();
+      return;
+    }
+    const ls = leque(g.children.length, fenda, o.aberto);
+    g.children.forEach((c, i) => {
+      c.position.copy(ls[i].p);
+      c.quaternion.copy(ls[i].q);
+      c.scale.set(ls[i].s, ls[i].s, ls[i].s * ls[i].z);
+    });
   }
 
   /**
@@ -1427,7 +1520,8 @@ export class Sala3D {
       const a = this.alvo(c);
       c.position.lerp(a.p, k);
       c.quaternion.slerp(a.q, k);
-      c.scale.setScalar(c.scale.x + (a.s - c.scale.x) * k);
+      c.scale.x = c.scale.y = c.scale.x + (a.s - c.scale.x) * k;
+      c.scale.z += (a.s * (a.z ?? 1) - c.scale.z) * k;
     }
     for (const s of [...this.sumindo]) {
       s.t += dt;
@@ -1457,7 +1551,7 @@ export class Sala3D {
     this.proxCompra = quando + 220;
     c.visible = false;
     this.cartasMao.push(c);
-    this.mao.add(c);
+    this.lequeEu.add(c);
     c.userData.alvo = null;
     const go = () => {
       if (!this.alive || !this.cartasMao.includes(c)) return;
@@ -1467,9 +1561,10 @@ export class Sala3D {
       c.quaternion.copy(m.getWorldQuaternion(new THREE.Quaternion())).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI));
       c.scale.setScalar(TABLE_S * this.cs);
       c.visible = true;
-      this.camera.updateMatrixWorld(true);
-      this.mao.attach(c);
+      this.lequeEu.updateMatrixWorld(true);
+      this.lequeEu.attach(c);
       c.userData.alvo = null;
+      this.chega(c);
       this.layoutMao();
     };
     if (quando - agora < 16) go();
@@ -1477,42 +1572,70 @@ export class Sala3D {
     this.layoutMao();
   }
 
-  /** as cartas da mão em leque, na parte de baixo da tela */
+  /**
+   * As cartas da mão no leque, na mão esquerda (a que você arrasta, não). A que chega (do monte, da mesa ou solta no
+   * ar) vem primeiro para cima do lugar dela e desce deslizando entre as outras, sem passar pelo polegar.
+   */
   private layoutMao() {
     const n = this.cartasMao.length;
-    const halfH = HAND_D * Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
-    const halfW = halfH * this.camera.aspect;
-    const s = Math.min(1, (halfW * 2) / (CARD_W * 4.2));
-    const cw = CARD_W * s, ch = CARD_H * s;
-    const step = n > 1 ? Math.min(cw * 0.78, (halfW * 2 * 0.94 - cw) / (n - 1)) : 0;
-    const tilt = Math.min(0.09, 0.55 / Math.max(1, n));
+    const ls = leque(n, this.fendaEu, this.abertoEu, this.hover ? this.cartasMao.indexOf(this.hover) : -1);
     this.cartasMao.forEach((c, i) => {
-      if (!c.visible) return;
-      const u = i - (n - 1) / 2;
+      if (!c.visible || c.parent !== this.lequeEu) return;
       const a = this.alvo(c);
-      const x = u * step;
-      const up = c === this.hover;
-      a.p.set(x, -halfH + ch * (up ? 0.8 : 0.5) - x * x * 0.9, -HAND_D + i * 0.0012 + (up ? 0.02 : 0));
-      a.q.setFromEuler(new THREE.Euler(-0.12, 0, up ? 0 : -u * tilt));
-      a.s = s * (up ? 1.2 : 1);
+      a.p.copy(ls[i].p);
+      a.q.copy(ls[i].q);
+      a.s = ls[i].s;
+      a.z = ls[i].z;
+      const t = this.t - ((c.userData.chega as number | undefined) ?? -9);
+      const sobe = 1 - smooth((t - CHEGA[0]) / CHEGA[1]);
+      if (sobe > 0) a.p.addScaledVector(EIXO_Y.clone().applyQuaternion(a.q), 0.8 * CARD_H * S_LEQUE * sobe);
     });
   }
 
-  /** um lugar livre na mesa na sua frente (sem cobrir os montes nem outras cartas), longe da mão */
-  private livre(): THREE.Vector3 {
+  /** a carta vai entrar no leque (por cima: `layoutMao`) */
+  private chega(c: THREE.Mesh) {
+    c.userData.chega = this.t;
+  }
+
+  /** um lugar livre na mesa na sua frente (sem cobrir os montes nem outras cartas), à vista (não atrás do leque) */
+  private livre(sem?: THREE.Object3D): THREE.Vector3 {
     const me = this.eu!;
     const cs = this.cs;
     const ocupados = [...this.montes.map((m) => m.position), ...this.cartasMesa.map((m) => this.alvo(m).p)];
     const dentro = (p: THREE.Vector3) => this.drop(this.mesa, p.x, p.z) !== null && Math.abs(p.x) < (MESA.comp / 2 - 0.08) * cs && Math.abs(p.z) < (MESA.larg / 2 - 0.08) * cs;
     let primeiro: THREE.Vector3 | null = null;
+    let atras: THREE.Vector3 | null = null;
     for (const d of [0.75, 0.6, 0.9, 0.48, 1.05])
       for (const u of [0, -1, 1, -2, 2, -3, 3]) {
         const p = me.s0.clone().addScaledVector(me.f, (RECUO + d) * cs).addScaledVector(me.l, u * 0.125 * cs);
         if (!dentro(p)) continue;
         primeiro ??= p;
-        if (ocupados.every((q) => Math.hypot(q.x - p.x, q.z - p.z) > 0.12 * cs)) return p;
+        if (!ocupados.every((q) => Math.hypot(q.x - p.x, q.z - p.z) > 0.12 * cs)) continue;
+        if (!this.atrasDoLeque(p, sem)) return p;
+        atras ??= p;
       }
-    return primeiro ?? me.s0.clone().addScaledVector(me.f, (RECUO + 0.4) * cs);
+    return atras ?? primeiro ?? me.s0.clone().addScaledVector(me.f, (RECUO + 0.4) * cs);
+  }
+
+  /** a carta deitada em `p` ficaria escondida atrás do seu leque (você não a veria, nem a pegaria de volta); `sem`: a que vai sair dele */
+  private atrasDoLeque(p: THREE.Vector3, sem?: THREE.Object3D) {
+    if (!this.lequeEu.visible) return false;
+    const cartas = this.lequeEu.children.filter((c) => c.visible && c !== sem);
+    if (!cartas.length) return false;
+    this.camera.updateMatrixWorld(true);
+    this.lequeEu.updateMatrixWorld(true);
+    const olho = this.camera.getWorldPosition(new THREE.Vector3());
+    const s = TABLE_S * this.cs * 0.6;
+    for (const [u, v] of [[0, 0], [-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+      const q = p.clone().add(new THREE.Vector3(u * CARD_W * s, 0, v * CARD_H * s));
+      q.y = this.topo(q.x, q.z);
+      const d = q.sub(olho);
+      const longe = d.length();
+      this.ray.set(olho, d.normalize());
+      const h = this.ray.intersectObjects(cartas, false)[0];
+      if (h && h.distance < longe) return true;
+    }
+    return false;
   }
 
   /**
@@ -1530,6 +1653,7 @@ export class Sala3D {
     a.p.set(at.x, y, at.z);
     a.q.copy(q);
     a.s = TABLE_S * this.cs;
+    a.z = 1;
     if (ja) {
       c.position.copy(a.p);
       c.quaternion.copy(q);
@@ -1557,9 +1681,10 @@ export class Sala3D {
   private paraMao(c: THREE.Mesh) {
     this.cartasMesa = this.cartasMesa.filter((x) => x !== c);
     if (!this.cartasMao.includes(c)) this.cartasMao.push(c);
-    if (c.parent !== this.mao) {
-      this.camera.updateMatrixWorld(true);
-      this.mao.attach(c);
+    if (c.parent !== this.lequeEu) {
+      this.lequeEu.updateMatrixWorld(true);
+      this.lequeEu.attach(c);
+      this.chega(c);
     }
     this.layoutMao();
   }
@@ -1581,7 +1706,7 @@ export class Sala3D {
   /** você joga uma carta da mão (em `at`, ou num lugar livre na sua frente) */
   private jogar(c: THREE.Mesh, at: THREE.Vector3 | null) {
     const me = this.eu!;
-    at ??= this.livre();
+    at ??= this.livre(c);
     const rot = me.lugar.yaw + (Math.random() - 0.5) * 0.22;
     this.naMesa(c, at, rot);
     this.enviar(this.uid(c), { t: "jogar", uid: this.uid(c), x: at.x / this.cs, z: at.z / this.cs, rot });
@@ -1610,9 +1735,14 @@ export class Sala3D {
     this.ray.setFromCamera(this.ndc, this.camera);
   }
 
+  /** as cartas do leque embaixo do ponteiro (a da frente primeiro) */
+  private noLeque() {
+    return this.lequeEu.visible ? this.ray.intersectObjects(this.lequeEu.children.filter((c) => c.visible), false)[0] : undefined;
+  }
+
   /** o que está embaixo do ponteiro (cartas da mão primeiro: estão na frente de tudo) */
   private pickAt(): Pego | null {
-    const h = this.mao.visible ? this.ray.intersectObjects(this.cartasMao, false)[0] : undefined;
+    const h = this.noLeque();
     if (h) return { tipo: "mao", carta: h.object as THREE.Mesh };
     const pilha = this.eu?.pilha;
     if (pilha?.visible && this.ray.intersectObject(pilha, true).length) return { tipo: "pilha" };
@@ -1654,7 +1784,7 @@ export class Sala3D {
     if (!g) {
       if (e.pointerType !== "mouse") return;
       this.aim(e);
-      const h = this.mao.visible ? this.ray.intersectObjects(this.cartasMao, false)[0] : undefined;
+      const h = this.noLeque();
       const c = (h?.object as THREE.Mesh | undefined) ?? null;
       if (c !== this.hover) {
         this.hover = c;
@@ -1686,6 +1816,7 @@ export class Sala3D {
       a.q.copy(cardQ(this.eu.lugar.yaw));
       a.p.copy(hit).setY(this.apoio(c, hit, a.q) + 0.04 * this.cs);
       a.s = TABLE_S * this.cs;
+      a.z = 1;
     } else {
       // fora da mesa: segue o ponteiro, de pé na frente da câmera
       if (c.parent !== this.mao) {
@@ -1698,6 +1829,7 @@ export class Sala3D {
       a.p.set(this.ndc.x * halfH * this.camera.aspect, this.ndc.y * halfH, -d);
       a.q.identity();
       a.s = Math.min(1, (halfH * this.camera.aspect * 2) / (CARD_W * 4.2)) * 1.1;
+      a.z = 1;
     }
     this.canvas.style.cursor = "grabbing";
   };

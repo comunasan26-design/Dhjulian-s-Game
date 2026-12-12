@@ -8,8 +8,9 @@
  *   MESHY_API_KEY=... npx tsx scripts/sala3d.mts gerar [mesa] [cadeira] [livro]   (≈ 30 créditos cada)
  *   MESHY_API_KEY=... npx tsx scripts/sala3d.mts rig [f] [m] [n]           (5 do rigging + 3 por animação, cada)
  *   npx tsx scripts/sala3d.mts preparar                                     (sem créditos: grava public/sala3d/)
- *   MESHY_API_KEY=... npx tsx scripts/sala3d.mts maos [f-joinha] [m-dedo]...  (≈ 42 créditos cada; antes e depois:
- *                                                                           scripts/maos.py ref e preparar)
+ *   MESHY_API_KEY=... npx tsx scripts/sala3d.mts maos [f-joinha] [m-dedo] [n-cartas]...  (≈ 42 créditos cada;
+ *                                       antes e depois: scripts/maos.py ref e preparar). Com --imagem, só a imagem
+ *                                       (para conferir); com --3d, o 3D da imagem que já está lá.
  *
  * Os arquivos brutos (e os ids das tarefas) ficam em .meshy/sala3d/ (fora do git); `preparar` reduz as texturas da
  * mesa e da cadeira, põe as duas em metros com os pés em y = 0, e dos personagens guarda só a malha com o
@@ -211,11 +212,12 @@ async function rig(kind: Kind) {
 // ------------------------------------------------------------------ mãos dos gestos
 
 /**
- * Joinha e dedo do meio para a mão direita de cada personagem: a mão de hoje (as fotos de scripts/maos.py ref, de
- * fora, de dentro e de frente) é o exemplo para o Meshy desenhar o gesto (imagem → imagem), e a imagem vira 3D. O
- * resultado (.meshy/sala3d/maos/<tipo>-<gesto>.glb) é preparado para o jogo por scripts/maos.py preparar. Com o
- * joinha do mesmo tipo já feito, o dedo usa a imagem dele como segundo exemplo (o dedo do boneco, que tinha vindo com
- * o fundo cinza, foi refeito assim).
+ * Joinha e dedo do meio para a mão direita de cada personagem, e a mão esquerda segurando o leque de cartas: a mão
+ * de hoje (as fotos de scripts/maos.py ref, de fora, de dentro e de frente; espelhadas para a esquerda) é o exemplo
+ * para o Meshy desenhar o gesto (imagem → imagem), e a imagem vira 3D. O resultado
+ * (.meshy/sala3d/maos/<tipo>-<gesto>.glb) é preparado para o jogo por scripts/maos.py preparar. Com o joinha do mesmo
+ * tipo já feito, o dedo usa a imagem dele como segundo exemplo (o dedo do boneco, que tinha vindo com o fundo cinza,
+ * foi refeito assim). A mão das cartas vem vazia: as cartas são as do jogo, presas entre o polegar e os dedos.
  */
 const PELE: Record<Kind, string> = {
   f: "the same very pale, slightly pink porcelain skin with soft pink shading in the creases",
@@ -231,28 +233,41 @@ const GESTO = {
   joinha:
     "making a thumbs-up: the four fingers curled tightly into a fist, the thumb extended pointing straight up. Three-quarter view from the back of the hand and the thumb side, so the curled fingers and the raised thumb are clearly visible",
   dedo: "making the middle finger gesture: the middle finger extended pointing straight up, the index, ring and little fingers folded down into the palm, the thumb folded over them. The back of the hand faces the camera at a slight three-quarter angle, so the raised middle finger and the folded fingers are clearly visible",
+  cartas:
+    "in the exact grip used to hold a fan of playing cards, but EMPTY (no cards, no object in the hand): the wrist at the bottom, the palm facing the camera, the index, middle, ring and little fingers bent at the knuckles and middle joints so that they form a curved hook pointing toward the camera (as if wrapped around the back edge of the cards), and the thumb held straight up and slightly outward, flat and parallel to the palm, about one centimeter in front of the bent index finger: the thumb does NOT touch any finger, a thin straight empty gap separates the thumb pad from the bent fingers (where the cards would be pinched). Slight three-quarter view from the thumb side, so the straight thumb, the empty gap and the curled fingers are all clearly visible",
 } as const;
+/** os gestos da mão esquerda (as fotos da mão direita vão espelhadas) */
+const ESQUERDA: Partial<Record<keyof typeof GESTO, boolean>> = { cartas: true };
 type Gesto = keyof typeof GESTO;
 const MAOS = path.join(RAW, "maos");
 
-async function mao(kind: Kind, g: Gesto) {
-  const png = (f: string) => `data:image/png;base64,${readFileSync(path.join(MAOS, f)).toString("base64")}`;
+async function mao(kind: Kind, g: Gesto, etapa: "tudo" | "imagem" | "3d" = "tudo") {
+  const esq = !!ESQUERDA[g];
+  // (a mão esquerda: as fotos da direita espelhadas)
+  const png = async (f: string) => {
+    const b = readFileSync(path.join(MAOS, f));
+    return `data:image/png;base64,${(esq && f.startsWith("ref-") ? await sharp(b).flop().png().toBuffer() : b).toString("base64")}`;
+  };
   const nome = `${kind}-${g}`;
-  const feito = existsSync(path.join(MAOS, `${kind}-joinha.png`)) && g === "dedo";
-  const refs = feito ? [`ref-${kind}-fora.png`, `${kind}-joinha.png`] : [`ref-${kind}-fora.png`, `ref-${kind}-dentro.png`, `ref-${kind}-frente.png`];
-  const exemplo = feito
-    ? "Use the hands in the reference images as the exact example: the first is the right hand of a 3D game character, the second is the same hand making a thumbs-up. Keep exactly the same hand: "
-    : "Use the hand in the reference images as the exact example: it is the right hand of a 3D game character. Keep the same character hand: ";
-  const prompt =
-    `${exemplo}${PELE[kind]}, the same smooth stylized-realistic 3D render look, the same slender proportions, finger shapes and nails. ` +
-    `Create a 3D render of this same RIGHT hand alone, ${GESTO[g]}. The hand ends at the ${PULSO[kind]}. ` +
-    "Centered, entire hand in frame, on a plain PURE WHITE background (#FFFFFF, not grey), soft even studio light, no shadow, no text.";
-  const img = await post("image-to-image", { ai_model: "gpt-image-2-5-sunburst", prompt, reference_image_urls: refs.map(png) });
-  keepIds("maos", { [`${nome}-imagem`]: img });
-  const pronta = await wait("image-to-image", img, `${nome} (imagem)`);
-  await save(pronta.image_urls[0], path.join(MAOS, `${nome}.png`));
+  const lado = esq ? "left" : "right";
+  if (etapa !== "3d") {
+    const feito = existsSync(path.join(MAOS, `${kind}-joinha.png`)) && g === "dedo";
+    const refs = feito ? [`ref-${kind}-fora.png`, `${kind}-joinha.png`] : [`ref-${kind}-fora.png`, `ref-${kind}-dentro.png`, `ref-${kind}-frente.png`];
+    const exemplo = feito
+      ? "Use the hands in the reference images as the exact example: the first is the right hand of a 3D game character, the second is the same hand making a thumbs-up. Keep exactly the same hand: "
+      : `Use the hand in the reference images as the exact example: it is the ${lado} hand of a 3D game character. Keep the same character hand: `;
+    const prompt =
+      `${exemplo}${PELE[kind]}, the same smooth stylized-realistic 3D render look, the same slender proportions, finger shapes and nails. ` +
+      `Create a 3D render of this same ${lado.toUpperCase()} hand alone, ${GESTO[g]}. The hand ends at the ${PULSO[kind]}. ` +
+      "Centered, entire hand in frame, on a plain PURE WHITE background (#FFFFFF, not grey), soft even studio light, no shadow, no text.";
+    const img = await post("image-to-image", { ai_model: "gpt-image-2-5-sunburst", prompt, reference_image_urls: await Promise.all(refs.map(png)) });
+    keepIds("maos", { [`${nome}-imagem`]: img });
+    const pronta = await wait("image-to-image", img, `${nome} (imagem)`);
+    await save(pronta.image_urls[0], path.join(MAOS, `${nome}.png`));
+    if (etapa === "imagem") return;
+  }
   const id = await post("image-to-3d", {
-    image_url: png(`${nome}.png`),
+    image_url: await png(`${nome}.png`),
     ai_model: "latest",
     should_texture: true,
     enable_pbr: false,
@@ -372,10 +387,12 @@ else if (cmd === "rig") await Promise.all(((args.length ? args : Object.keys(ACT
 else if (cmd === "maos") {
   mkdirSync(MAOS, { recursive: true });
   const todas = (Object.keys(ACTIONS) as Kind[]).flatMap((k) => (Object.keys(GESTO) as Gesto[]).map((g) => `${k}-${g}`));
+  const etapa = args.includes("--imagem") ? "imagem" : args.includes("--3d") ? "3d" : "tudo";
+  const nomes = args.filter((a) => !a.startsWith("--"));
   // (o joinha antes do dedo do mesmo tipo: o dedo usa a imagem dele)
-  for (const n of (args.length ? args : todas).sort((a, b) => a[0].localeCompare(b[0]) || b.localeCompare(a))) {
+  for (const n of (nomes.length ? nomes : todas).sort((a, b) => a[0].localeCompare(b[0]) || b.localeCompare(a))) {
     const [k, g] = n.split("-") as [Kind, Gesto];
-    await mao(k, g);
+    await mao(k, g, etapa);
   }
 }
 else if (cmd === "preparar") {

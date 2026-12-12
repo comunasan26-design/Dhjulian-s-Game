@@ -187,11 +187,11 @@ float cutLine(vec3 p) {
 /** quanto do vértice segue os ossos de uBraco (só no personagem com esqueleto, na sala 3D) */
 const BRACO_GLSL = /* glsl */ `
 vBraco = 0.0;
-vSemMao = 0.0;
+vSemMao = vec2(0.0);
 #ifdef USE_SKINNING
 for (int k = 0; k < 4; k++) {
   if (any(equal(vec4(skinIndex[k]), uBraco))) vBraco += skinWeight[k];
-  if (any(equal(vec2(skinIndex[k]), uSemMao))) vSemMao += skinWeight[k];
+  vSemMao += skinWeight[k] * vec2(equal(vec2(skinIndex[k]), uSemMao));
 }
 #endif`;
 
@@ -332,11 +332,12 @@ export class DollModel {
     /** e o que fica mesmo acima dela: os vértices desses ossos (antebraços e mãos; índices do esqueleto) */
     uBraco: { value: new THREE.Vector4(-1, -1, -1, -1) },
     /**
-     * mãos trocadas por outra malha (num gesto): os vértices desses ossos somem, só do lado de fora do plano uMaoPlano
-     * (na posição neutra: normal em xyz, distância em w; o punho e a pulseira, antes dele, ficam)
+     * mãos trocadas por outra malha (num gesto, segurando as cartas): os vértices desses dois ossos somem, só do lado
+     * de fora do plano de cada um em uMaoPlano (na posição neutra: normal em xyz, distância em w; o punho e a pulseira,
+     * antes dele, ficam)
      */
     uSemMao: { value: new THREE.Vector2(-1, -1) },
-    uMaoPlano: { value: new THREE.Vector4(0, 0, 0, -1) },
+    uMaoPlano: { value: [new THREE.Vector4(0, 0, 0, -1), new THREE.Vector4(0, 0, 0, -1)] },
     /** o pano da saia (sala 3D, src/components/sala3d/pano.ts): 3 texels por partícula, o deslocamento, a normal e onde ela está */
     uPano: { value: null as THREE.Texture | null },
     uPanoOn: { value: 0 },
@@ -473,7 +474,7 @@ export class DollModel {
       sh.vertexShader = sh.vertexShader
         .replace(
           "#include <common>",
-          `#include <common>\nattribute vec3 rest;\nvarying vec3 vRest;\nuniform vec4 uBraco;\nuniform vec2 uSemMao;\nvarying float vBraco, vSemMao;\n#ifdef HAIR_ATTR\nattribute float hairw;\nvarying float vHair;\n#endif\n${PANO_GLSL}\n${SOLIDO_DECL}`,
+          `#include <common>\nattribute vec3 rest;\nvarying vec3 vRest;\nuniform vec4 uBraco;\nuniform vec2 uSemMao;\nvarying float vBraco;\nvarying vec2 vSemMao;\n#ifdef HAIR_ATTR\nattribute float hairw;\nvarying float vHair;\n#endif\n${PANO_GLSL}\n${SOLIDO_DECL}`,
         )
         .replace("#include <begin_vertex>", `#include <begin_vertex>\nvRest = rest;\n${BRACO_GLSL}\n#ifdef HAIR_ATTR\nvHair = hairw;\n#endif`)
         .replace("#include <skinnormal_vertex>", `#include <skinnormal_vertex>\n${PANO_NORMAL_GLSL}`)
@@ -484,8 +485,9 @@ export class DollModel {
 ${CUT_GLSL}
 uniform vec3 uHair, uHairBase, uIris, uEyeL, uEyeR;
 uniform float uTopo;
-uniform vec4 uMaoPlano;
-varying float vBraco, vSemMao;
+uniform vec4 uMaoPlano[2];
+varying float vBraco;
+varying vec2 vSemMao;
 uniform float uHairMix, uHairLum, uHairGamma, uHairKnee, uIrisLum, uEyeRad, uMono, uHairline;
 uniform vec4 uLidS[2];
 uniform vec3 uLidLow[2], uLidHigh[2], uLidLash[2], uLidSkin[2];
@@ -593,7 +595,7 @@ diffuseColor *= sampledDiffuseColor;
 diffuseColor.rgb = mix(diffuseColor.rgb, mix(uHairBase, uHair, uHairMix) * 0.45, smoothstep(uHairline - 0.03, uHairline + 0.006, vRest.y));`,
         );
       }
-      f = f.replace("void main() {", `void main() {\n  if ((uTopo > 0.0 && vRest.y > uTopo && vBraco < 0.5) || (vSemMao > 0.5 && dot(vRest, uMaoPlano.xyz) > uMaoPlano.w)) discard;`);
+      f = f.replace("void main() {", `void main() {\n  if ((uTopo > 0.0 && vRest.y > uTopo && vBraco < 0.5) || (vSemMao.x > 0.5 && dot(vRest, uMaoPlano[0].xyz) > uMaoPlano[0].w) || (vSemMao.y > 0.5 && dot(vRest, uMaoPlano[1].xyz) > uMaoPlano[1].w)) discard;`);
       sh.fragmentShader = f;
     };
     m.customProgramCacheKey = () => `boneca-${kind}${hairAttr ? "-cabelo" : ""}${this.grayIris ? "-cinza" : ""}`;
@@ -643,13 +645,17 @@ diffuseColor.rgb = mix(diffuseColor.rgb, mix(uHairBase, uHair, uHairMix) * 0.45,
   }
 
   /**
-   * troca as mãos desses ossos (índices do esqueleto) por outra malha: as do modelo somem (com `plano`, só o que fica
-   * do lado de fora dele, na posição neutra: normal e distância); `[]` volta
+   * troca as mãos desses ossos (índices do esqueleto; até duas) por outra malha: as do modelo somem, só o que fica do
+   * lado de fora do plano de cada uma (na posição neutra: normal e distância); `[]` volta
    */
-  semMao(ossos: number[], plano?: THREE.Plane) {
-    this.uni.uSemMao.value.set(ossos[0] ?? -1, ossos[1] ?? -1);
-    if (plano) this.uni.uMaoPlano.value.set(plano.normal.x, plano.normal.y, plano.normal.z, -plano.constant);
-    else this.uni.uMaoPlano.value.set(0, 0, 0, -1);
+  semMao(maos: { osso: number; plano: THREE.Plane }[]) {
+    const [a, b] = maos;
+    this.uni.uSemMao.value.set(a?.osso ?? -1, b?.osso ?? -1);
+    this.uni.uMaoPlano.value.forEach((v, i) => {
+      const p = maos[i]?.plano;
+      if (p) v.set(p.normal.x, p.normal.y, p.normal.z, -p.constant);
+      else v.set(0, 0, 0, -1);
+    });
   }
 
   /** liga o pano da saia (a textura dele) ou desliga (`null`: a saia segue o esqueleto) */
