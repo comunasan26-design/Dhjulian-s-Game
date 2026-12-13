@@ -213,7 +213,14 @@ quando outra pessoa chega, e uma partida que ficou sem ninguém volta para a sal
   do esqueleto são passados para o modelo do editor, que continua com as escolhas do jogador (altura, cabelo, olhos,
   corpo). Sentado, ninguém se mexe à toa (um quadro parado de "sentado") e as mãos ficam apoiadas na beirada da mesa
   (IK; quem não alcança, nas coxas). Os emotes sentado mexem só da cintura para cima (cópias dos clipes só com a
-  coluna, a cabeça e os braços): as pernas ficam na cadeira.
+  coluna, a cabeça e os braços): as pernas ficam na cadeira. Por cima da animação:
+  - **respiração** bem leve (um ciclo de 3,9 a 4,9 s, diferente para cada um: puxa, solta mais devagar e para um
+    instante): o alto das costas estica uns décimos de grau, as clavículas sobem e o pescoço devolve o giro (a cabeça
+    não balança); no shader, o peito e a barriga crescem uns 2 mm para a frente;
+  - **clavículas**: elas não descem mais de 12° da posição neutra (num dos esqueletos o clipe de sentado do Meshy as
+    derrubava 30° e o ombro despencava);
+  - **antebraço**: o giro da mão em volta do antebraço (pronação e supinação) vai sendo repartido do cotovelo (nada)
+    até o pulso (tudo), como o rádio faz, em vez de torcer tudo no pulso (a pele do pulso virava um laço de bala).
 - **Móveis sólidos** (`solido.ts`): a mesa e a cadeira (com a pilha de livros de quem tem, num sólido só) viram campos
   de distância com sinal (a superfície em pontos dos triângulos, o lado de fora achado a partir da borda da grade e a
   distância exata em cada célula de 1 a 1,5 cm). Com eles:
@@ -246,22 +253,29 @@ quando outra pessoa chega, e uma partida que ficou sem ninguém volta para a sal
   Toque num monte para comprar e numa carta da mesa para pegá-la de volta; arrastar fora das cartas olha em volta.
   Tudo vai para o servidor e os outros veem; quando outra pessoa (ou um bot) joga, o braço dela leva a carta até a
   mesa (IK de dois ossos por cima da animação). Os bots põem cartas na mesa e às vezes batem palmas ou fazem joinha.
-- **Primeira pessoa**: do seu personagem só aparecem os antebraços e as mãos (o resto some no shader); a mão
-  esquerda segura o leque das cartas e a direita fica na mesa. Os outros seguram, na frente do peito, um leque com o
-  verso das cartas. A mão que segura é uma mão modelada no Meshy (`public/sala3d/mao-<tipo>-cartas.glb`, vazia: a
-  fenda entre o polegar e os dedos foi medida no preparo) e as cartas do jogo ficam presas nessa fenda: o braço vai
-  até lá por IK (com a orientação da mão e o cotovelo girando para fora, sem passar pelo corpo) e, quanto mais cartas,
-  mais finas elas ficam para caber na fenda.
+- **Primeira pessoa**: do seu personagem só aparecem os antebraços e as mãos (o resto some no shader); você segura o
+  leque das cartas com as duas mãos: a esquerda prende o maço embaixo e a direita segura a beirada da carta mais à
+  direita, um pouco abaixo do meio. Os outros seguram do mesmo jeito, na frente do peito, um leque com o verso das
+  cartas. As mãos que seguram são uma mão modelada no Meshy (`public/sala3d/mao-<tipo>-cartas.glb`, vazia: a fenda
+  entre o polegar e os dedos foi medida no preparo; a direita é a mesma, espelhada) e as cartas do jogo ficam presas
+  na fenda da esquerda: os braços vão até lá por IK (com a orientação da mão e o cotovelo girando para fora, sem
+  passar pelo corpo) e, quanto mais cartas, mais finas elas ficam para caber na fenda. Jogando uma carta, a mão
+  direita solta o leque e volta depois.
 - **Botões** (embaixo à esquerda): **Cartas na mesa** deixa a mão num montinho virado para baixo na sua frente (a
   mão leva o leque até lá; tocar no montinho, comprar ou o mesmo botão pega de volta) e **Emotes**: dedo do meio,
-  joinha e bater palmas. Os outros veem (o servidor guarda os últimos emotes). Um emote só usa uma mão vazia: as palmas
-  precisam das duas, então as cartas vão para a mesa antes e voltam depois. O rig não tem ossos dos dedos (e a mão do
-  modelo tem os dedos colados): no joinha e no dedo do meio a mão direita é trocada, enquanto o braço está no alto, por
-  uma mão modelada no Meshy a partir da mão de cada personagem (`public/sala3d/mao-<tipo>-<gesto>.glb`: a mesma pele,
-  ou a luva preta da Noite de gala, o mesmo jeito e as mesmas proporções); o punho e a pulseira do personagem ficam e
-  cobrem a emenda. O Meshy não tem animação de dedo do meio: ele usa o mesmo movimento de braço do joinha. No joinha
-  a mão gira 150° no eixo do antebraço: quem está na mesa vê o polegar para cima de frente e você, na primeira pessoa,
-  vê as costas da mão (antes a mão ficava virada para você, como se o braço torcesse).
+  joinha e bater palmas. Os outros veem (o servidor guarda os últimos emotes). As palmas precisam das duas mãos, então
+  as cartas vão para a mesa antes e voltam depois. O **joinha** e o **dedo do meio** vão para onde você está olhando
+  (a direção vai junto para o servidor; os bots fazem para alguém da mesa): a mão direita solta o leque (a esquerda
+  segura sozinha, um pouco de lado) e o braço vai por IK até a altura em que se seguram as cartas, à frente do ombro e
+  na direção do olhar, com o cotovelo dobrado uns 85°, para baixo e para fora (mais dobrado o antebraço ficava em pé e
+  a dobra do cotovelo amassava); o tronco vira um pouco e a cabeça olha para lá; no meio, um empurrãozinho para a
+  frente. Quem recebe vê o polegar para cima com os dedos dobrados para ele (ou as costas da mão com o dedo do meio);
+  você, na primeira pessoa, vê a sua mão embaixo à direita da tela, para onde está olhando. O rig não tem ossos dos
+  dedos (e a mão do modelo tem os dedos colados): a mão direita é trocada, enquanto sobe, por uma mão modelada no Meshy
+  a partir da mão de cada personagem (`public/sala3d/mao-<tipo>-<gesto>.glb`: a mesma pele, ou a luva preta da Noite
+  de gala, o mesmo jeito e as mesmas proporções), virada pela ponta do polegar (ou do dedo), medida na malha; o punho
+  e a pulseira do personagem ficam e cobrem a emenda. Se a pessoa joga uma carta no meio do gesto, a mão desce na hora
+  e leva a carta depois; se o gesto chega com a mão levando uma carta, ele espera.
 
 Para gerar os modelos de novo (créditos do Meshy: ≈ 30 por móvel; por personagem, 5 do rigging + 3 por animação):
 

@@ -13,16 +13,20 @@
  *   só por uma pessoa. A câmera roda em volta da mesa e depois vai para os seus olhos.
  * - Cartas: o estado vem do servidor (`sync`). As suas jogadas aparecem na hora e vão para o servidor (`acao`); as
  *   dos outros (e dos bots) aparecem com o braço da pessoa levando a carta até a mesa.
- * - Leque: as cartas da mão ficam em 3D na mão esquerda de cada um, presas entre o polegar e os dedos da mão que
- *   segura (`Personagem.pega`), com a frente para os olhos de quem segura (as suas, na frente da câmera; as dos
- *   outros, só as costas). Para pôr na mesa, a mão fecha o leque, vira o maço para baixo e solta no montinho.
+ * - Leque: as cartas da mão ficam em 3D seguras com as duas mãos: a esquerda prende o maço entre o polegar e os dedos
+ *   (`Personagem.pega`) e a direita segura a beirada da carta da direita, do outro lado; a frente para os olhos
+ *   de quem segura (as suas, na frente da câmera; as dos outros, só as costas). Para pôr na mesa, a direita solta, a
+ *   esquerda fecha o leque, vira o maço para baixo e solta no montinho.
+ * - Joinha e dedo do meio: a mão direita solta o leque e vai, à frente do ombro, até a altura dele, com o cotovelo
+ *   dobrado uns 85°, virada para onde a pessoa está olhando (os outros veem a direção que veio com o emote; você vê a
+ *   sua mão embaixo à direita da tela); o tronco gira um pouco e a cabeça olha para lá.
  */
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { CARD_DEFS, type CardDef } from "@/game/catalog";
-import { type Assento, type Carta, type CartaNaMesa, type Emote, type Lugar, lugares, MESA, type Mesa3DAction, type Mesa3DView, PERIMETRO, RECUO } from "@/game/mesa3d";
+import { type Assento, type Carta, type CartaNaMesa, type Emote, type Lugar, lugares, MESA, type Mesa3DAction, type Mesa3DView, type Mira, PERIMETRO, RECUO } from "@/game/mesa3d";
 import { backMesh, CARD_H, CARD_T, CARD_W, cardMesh, deckMesh } from "./cartas";
-import { type Lado, type Partes, Personagem, type QuadrilAlvo, SEATED_AT, SIT_AT, SIT_DOWN, WALK_SPEED } from "./rig";
+import { type GestoMao, type Lado, Personagem, type QuadrilAlvo, SEATED_AT, SIT_AT, SIT_DOWN, WALK_SPEED } from "./rig";
 import { Corpo, Solido } from "./solido";
 
 export type Fase = "carregando" | "entrada" | "jogo";
@@ -62,6 +66,18 @@ const HAND_D = 0.36;
 const LEQUE_CAM = new THREE.Vector3(-0.07, -0.17, -0.4);
 /** as cartas na mão são maiores que as de verdade (como as da mesa, para ler) */
 const S_LEQUE = 1.3;
+/** joinha e dedo do meio: quanto a mão leva para subir, quanto fica e quanto leva para voltar (s) */
+const GESTO = { sobe: 0.45, segura: 1.5, desce: 0.55 };
+/**
+ * No gesto, a distância do ombro ao pulso (vezes o comprimento do braço): o cotovelo dobrado uns 85°. Mais perto, o
+ * antebraço fica em pé e a dobra do cotovelo amassa; mais longe, o braço estica para a mesa.
+ */
+const GESTO_D = 0.68;
+/**
+ * O seu joinha (ou dedo do meio) na primeira pessoa: onde vai o pulso, no espaço da câmera (metros para 1,7 m), à
+ * direita e embaixo, com o polegar (ou o dedo) subindo para dentro da tela, como o leque (LEQUE_CAM) do outro lado
+ */
+const GESTO_CAM = new THREE.Vector3(0.13, -0.16, -0.36);
 /** a carta que chega ao leque fica tanto (s) por cima do lugar dela e desce em tanto (s) */
 const CHEGA = [0.32, 0.3] as const;
 /** depois disto (ms) do começo da mesa, quem chega já encontra todo mundo sentado */
@@ -109,6 +125,23 @@ function leque(n: number, fenda: number, aberto = 1, sobe = -1): NoLeque[] {
   }
   for (const c of out) c.p.y += 0.0015 - baixo;
   return out;
+}
+
+/**
+ * Onde a mão direita segura o leque (no espaço do leque, como `leque`): pela beirada direita da carta da direita (a da
+ * frente), um pouco abaixo do meio dela, com a beirada encostada na fenda entre o polegar (na frente) e os dedos (atrás)
+ * e a mão vindo de baixo e de fora; no meio da espessura do maço. O giro: y da pega para dentro da carta, z a frente
+ * dela (a mão espelhada põe o maço para -x da fenda: aqui, para baixo, ao longo da beirada, onde ele também continua).
+ * Os cantos de baixo de todas as cartas ficam juntos, perto da mão esquerda: a beirada da direita fica longe dela.
+ */
+function pegaDireita(n: number, fenda: number, aberto: number): { p: THREE.Vector3; q: THREE.Quaternion } {
+  const ls = leque(Math.max(1, n), fenda, aberto);
+  const c = ls[ls.length - 1];
+  const cw = CARD_W * S_LEQUE, ch = CARD_H * S_LEQUE;
+  const p = c.p.clone().add(new THREE.Vector3(cw / 2 + 0.0015, -0.1 * ch, 0).applyQuaternion(c.q)).setZ(0);
+  // (y para dentro da carta, z a frente: x fica o alto da carta)
+  const q = c.q.clone().multiply(new THREE.Quaternion().setFromAxisAngle(EIXO_Z, Math.PI / 2));
+  return { p, q };
 }
 
 /** alguém pondo uma carta na mesa: a carta sai da mão e o braço vai até o lugar dela */
@@ -166,9 +199,12 @@ interface Ocupante {
   aberto: number;
   /** quer as cartas na mesa (o botão, ou o que o servidor diz dos outros) */
   naMesa: boolean;
-  /** emotes esperando e o que está sendo feito (`w`: quanto da pose dele) */
-  emotes: Emote[];
-  emote: { e: Emote; t: number; w: number } | null;
+  /** emotes esperando e o que está sendo feito (`w`: quanto da pose dele), com a direção do olhar de quem faz */
+  emotes: { e: Emote; mira: Mira }[];
+  emote: { e: Emote; t: number; w: number; mira: Mira } | null;
+  /** a mão esquerda segura o leque; a direita, para onde vai segurar do outro lado (com quanto de peso) */
+  seguraL: boolean;
+  cartasR: { alvo: THREE.Vector3; w: number; q?: THREE.Quaternion; pega: THREE.Vector3 } | null;
   /** o leque (só as costas das cartas: dos outros) e o montinho na mesa, com quantas cartas foram feitos */
   leque: THREE.Group | null;
   pilha: THREE.Group | null;
@@ -575,6 +611,8 @@ export class Sala3D {
         naMesa: !!seat.maoNaMesa,
         emotes: [],
         emote: null,
+        seguraL: false,
+        cartasR: null,
         leque: null,
         pilha: null,
         nLeque: 0,
@@ -774,19 +812,87 @@ export class Sala3D {
     return out.copy(q);
   }
 
-  /** as mãos sentado: no repouso, ou indo para um alvo (`w` de 0 a 1) */
+  /**
+   * As mãos sentado: no repouso, ou indo para um alvo (`w` de 0 a 1). A direita: segurando o leque do outro lado, e
+   * por cima disso pondo uma carta na mesa ou fazendo o joinha ou o dedo do meio (aí o cotovelo vai para baixo e para
+   * fora). Nas palmas as mãos fazem o que o clipe manda.
+   */
   private maosSentado(o: Ocupante) {
+    const em = o.emote;
+    const gesto = em && em.e !== "palmas" ? this.alvoGesto(o, em) : null;
+    let seguraR = false;
     for (const l of ["L", "R"] as const) {
       const r = this.repouso(o, l);
       // (logo depois de sentar, as mãos saem do assento e vão para a mesa)
       const de = o.maos[l];
       if (de && o.t < 0.6) r.copy(de.clone().lerp(r, ease(o.t / 0.6)).add(new THREE.Vector3(0, 0.06 * o.p.scale * Math.sin((Math.PI * o.t) / 0.6), 0)));
       else if (de) delete o.maos[l];
+      let q: THREE.Quaternion | undefined, wq = 0;
+      const c = l === "R" ? o.cartasR : null;
+      if (c && c.w > 0) {
+        r.lerp(c.alvo, c.w);
+        q = c.q;
+        wq = c.q ? c.w : 0;
+      }
       const x = o.mao[l];
-      // (no emote a mão faz o que o clipe manda)
-      const livre = o.emote && (l === "R" || DUAS_MAOS[o.emote.e]) ? 1 - o.emote.w : 1;
-      o.p.reach(x ? r.lerp(x.alvo, x.w) : r, livre, l, x?.q, (x?.w ?? 0) * livre);
+      if (x) {
+        r.lerp(x.alvo, x.w);
+        if (x.q) [q, wq] = [x.q, x.w];
+        else wq *= 1 - x.w;
+      }
+      let polo: THREE.Vector3 | undefined, wp = 0;
+      if (l === "R" && gesto && em) {
+        r.lerp(gesto.pulso, em.w);
+        if (gesto.q) {
+          q = q && wq > 0 ? q.clone().slerp(gesto.q, em.w) : gesto.q;
+          wq = wq + (1 - wq) * em.w;
+        }
+        [polo, wp] = [gesto.polo, em.w];
+      }
+      if (l === "R") seguraR = !!c && c.w * (1 - (x?.w ?? 0)) * (1 - (gesto && em ? em.w : 0)) > 0.5;
+      // (nas palmas a mão faz o que o clipe manda)
+      const livre = em && DUAS_MAOS[em.e] ? 1 - em.w : 1;
+      o.p.reach(r, livre, l, q, wq * livre, polo, wp);
     }
+    o.p.segurarCartas(o.seguraL, seguraR);
+  }
+
+  /**
+   * Joinha e dedo do meio, para onde a pessoa olha (`em.mira`): o pulso à frente e um pouco para fora do ombro direito,
+   * na direção do olhar (o braço vai até 75° para fora e 35° cruzando o corpo; o tronco gira o resto), na altura em
+   * que ela segura o leque, um pouco acima (sobe ou desce um pouco com o olhar), e longe do ombro o bastante para o
+   * cotovelo dobrar uns 85° (GESTO_D); o cotovelo para baixo e para fora e a mão com o polegar (ou o dedo) para cima,
+   * um pouco inclinado para quem recebe, e a frente do gesto para ele. No meio, um empurrãozinho para a frente, como
+   * quem reforça o gesto. Você (na primeira pessoa) vê a sua mão: o pulso vai para GESTO_CAM e o gesto, para onde você
+   * olha agora (os outros veem o de sempre).
+   */
+  private alvoGesto(o: Ocupante, em: { e: Emote; t: number; mira: Mira }) {
+    const p = o.p, ps = p.scale;
+    const { yaw, pitch } = em.mira;
+    const cam = o.eu && this.vooK > 0 ? this.camera : null;
+    const D = fwd(o.lugar.yaw + yaw).multiplyScalar(Math.cos(pitch)).setY(Math.sin(pitch));
+    if (cam) D.lerp(cam.getWorldDirection(new THREE.Vector3()), this.vooK).normalize();
+    const ah = fwd(o.lugar.yaw + THREE.MathUtils.clamp(yaw, -1.3, 0.6));
+    const fora = o.l.clone().negate();
+    const { p: S, len } = p.ombro("R");
+    const k = THREE.MathUtils.clamp((em.t - GESTO.sobe) / 0.5, 0, 1);
+    const empurra = Math.sin(Math.PI * k) * (em.e === "dedo" ? 0.025 : 0.015) * ps;
+    const y = Math.max(this.alturaMesa + 0.22 * ps, o.quadrilY + 0.42 * ps) - 0.01 * ps + THREE.MathUtils.clamp(pitch, -0.4, 0.25) * 0.2 * len;
+    const dy = y - S.y, lat = 0.05 * ps;
+    const h = Math.max(0.35 * len, Math.sqrt(Math.max(0, (GESTO_D * len) ** 2 - dy * dy - lat * lat)));
+    const pulso = S.clone().addScaledVector(ah, h).addScaledVector(fora, lat).addScaledVector(D, empurra);
+    pulso.y = y + Math.max(0, D.y) * empurra;
+    if (cam) {
+      cam.updateMatrixWorld(true);
+      const olho = cam.getWorldPosition(new THREE.Vector3());
+      const v = GESTO_CAM.clone().multiplyScalar(ps).applyMatrix4(cam.matrixWorld).addScaledVector(D, empurra);
+      for (let i = 0; i < 16 && v.distanceTo(S) > 0.9 * len; i++) v.lerp(olho, 0.06);
+      pulso.lerp(v, this.vooK);
+    }
+    const polo = S.clone().addScaledVector(fora, 0.35 * len).addScaledVector(ah, 0.15 * len);
+    polo.y -= len;
+    const eixo = new THREE.Vector3(0, 1, 0).addScaledVector(ah, em.e === "joinha" ? 0.3 : 0.15).normalize();
+    return { pulso, q: p.alvoMaoGesto(em.e as GestoMao, eixo, D) ?? undefined, polo, D };
   }
 
   /**
@@ -808,9 +914,12 @@ export class Sala3D {
       olho = o.p.bone("Head").addScaledVector(o.f, 0.08 * ps);
       olho.y += 0.08 * ps;
       cima = new THREE.Vector3(0, 1, 0);
-      p = this.ponto(o, 0.03 * ps, o.frente - o.puxada + 0.3 * ps);
+      p = this.ponto(o, 0.07 * ps, o.frente - o.puxada + 0.3 * ps);
       p.y = Math.max(this.alturaMesa + 0.22 * ps, o.quadrilY + 0.42 * ps);
     }
+    // (no joinha e no dedo do meio a mão direita sobe perto do leque: ele chega um pouco para a esquerda e para baixo)
+    const em = o.emote;
+    if (em && !DUAS_MAOS[em.e]) p.addScaledVector(o.l, 0.05 * ps * em.w).y -= 0.03 * ps * em.w;
     const q = this.virado(olho.clone().sub(p), cima);
     const { p: sh, len } = o.p.ombro("L");
     for (let i = 0; i < 16; i++) {
@@ -865,7 +974,7 @@ export class Sala3D {
    */
   private cartasDaMao(o: Ocupante, dt: number) {
     const n = this.nCartas(o);
-    const quer = o.naMesa || (o.eu && this.vooK < 1) || (!!o.emote && DUAS_MAOS[o.emote.e]) || o.emotes.some((e) => DUAS_MAOS[e]);
+    const quer = o.naMesa || (o.eu && this.vooK < 1) || (!!o.emote && DUAS_MAOS[o.emote.e]) || o.emotes.some((x) => DUAS_MAOS[x.e]);
     o.cartasK = n ? THREE.MathUtils.clamp(o.cartasK + (quer ? dt : -dt) / 0.7, 0, 1) : quer ? 1 : 0;
     const k = o.cartasK;
     // o montinho (refeito quando muda o número de cartas)
@@ -892,21 +1001,24 @@ export class Sala3D {
         o.nLeque = m;
       }
     }
-    // a mão esquerda segura o leque (a mão do Meshy, com o maço preso entre o polegar e os dedos)
+    // a mão esquerda segura o leque (a mão do Meshy, com o maço preso entre o polegar e os dedos) e a direita ajuda
+    // do outro lado (solta logo que o leque começa a ir para a mesa)
     const alvo = n && k < 1 ? this.pegaAlvo(o) : null;
     const segura = !!alvo && k < 0.5;
-    o.p.segurarCartas(segura);
+    o.seguraL = segura;
     const g = o.eu ? this.lequeEu : o.leque;
     if (g) g.visible = segura && o.p.root.visible;
     o.aberto = 1 - ease(Math.min(1, k * 2));
     if (!alvo) {
       delete o.mao.L;
+      o.cartasR = null;
       return;
     }
-    const pilha = this.pegaPilha(o, o.p.pega()?.fenda ?? 0.007);
+    const fenda = o.p.fenda;
+    const pilha = this.pegaPilha(o, fenda);
     let p: THREE.Vector3, q: THREE.Quaternion, w: number;
     if (k <= 0) [p, q, w] = [alvo.p, alvo.q, o.eu ? this.vooK : 1];
-    else if (k < 0.5) [p, q, w] = [alvo.p.lerp(pilha.p, ease(k * 2)), alvo.q.slerp(pilha.q, ease(k * 2)), 1];
+    else if (k < 0.5) [p, q, w] = [alvo.p.clone().lerp(pilha.p, ease(k * 2)), alvo.q.clone().slerp(pilha.q, ease(k * 2)), 1];
     else [p, q, w] = [pilha.p, pilha.q, 1 - ease((k - 0.5) * 2)];
     // (antes de a mão do Meshy carregar, a mão do modelo vai mais ou menos para lá)
     const a = o.p.alvoPega(p, q);
@@ -915,6 +1027,12 @@ export class Sala3D {
     m.w = w;
     if (a) m.q = a.mao;
     else delete m.q;
+    // a direita: na beirada da carta da direita, no leque como ele está indo
+    const wR = (o.eu ? this.vooK : 1) * (1 - smooth(k * 3));
+    const d = pegaDireita(this.nCartas(o), fenda, o.aberto);
+    const pR = p.clone().add(d.p.multiplyScalar(o.p.scale).applyQuaternion(q));
+    const aR = wR > 0 ? o.p.alvoPega(pR, q.clone().multiply(d.q), "R") : null;
+    o.cartasR = aR ? { alvo: aR.pulso, w: wR, q: aR.mao, pega: pR } : null;
   }
 
   /**
@@ -949,40 +1067,53 @@ export class Sala3D {
   }
 
   /**
-   * Emote: a pose de "sentado" vai para a do clipe (as palmas, ou "joinha", que levanta a mão direita) e volta, no
-   * ritmo do clipe. As palmas usam as duas mãos: espera as cartas irem para a mesa (e elas voltam depois). Joinha e dedo
-   * do meio seguram a mão no alto (Personagem.poseGesto) e trocam a mão direita pela mão do gesto enquanto ela sobe.
+   * Emote. Palmas: a pose de "sentado" vai para a do clipe e volta, no ritmo dele, com as duas mãos (espera as cartas
+   * irem para a mesa, e elas voltam depois). Joinha e dedo do meio: a pose fica a de "sentado" e a mão direita sobe
+   * (`alvoGesto`, nas mãos) para onde a pessoa olha, fica GESTO.segura e volta; a mão do modelo vira a do gesto
+   * enquanto sobe, e a cabeça e um pouco do tronco viram para lá.
    */
   private fazerEmote(o: Ocupante, dt: number) {
-    if (!o.emote && o.emotes.length) o.emote = { e: o.emotes.shift()!, t: 0, w: 0 };
+    if (!o.emote && o.emotes.length) o.emote = { ...o.emotes.shift()!, t: 0, w: 0 };
     const em = o.emote;
     if (!em) return;
     if (DUAS_MAOS[em.e] && this.nCartas(o) > 0 && o.cartasK < 1) return;
+    // (a mão que está levando uma carta para a mesa termina antes)
+    if (em.t === 0 && o.gestos.length) return;
     em.t += dt;
-    let partes: Partes, d: number;
     if (em.e === "palmas") {
-      d = o.p.duration("palmas");
-      partes = [["palmas", em.t, 1]];
-    } else {
-      const g = o.p.poseGesto(em.t);
-      d = g.dur;
-      partes = g.partes;
-      o.p.maoGesto(g.mao ? em.e : null);
-    }
-    em.w = smooth(Math.min(em.t, d - em.t) / 0.4);
-    if (em.t >= d) {
-      o.p.maoGesto(null);
-      o.p.posar([["sentado", SEATED_AT, 1]]);
-      o.emote = null;
-      if (o.eu) this.ev.emote?.(null);
+      const d = o.p.duration("palmas");
+      em.w = smooth(Math.min(em.t, d - em.t) / 0.4);
+      if (em.t >= d) return this.fimEmote(o);
+      // (da cintura para cima: as pernas ficam sentadas, na cadeira)
+      o.p.posar([
+        ["sentado:inf", SEATED_AT, 1],
+        ["sentado:sup", SEATED_AT, 1 - em.w],
+        ["palmas:sup", em.t, em.w],
+      ]);
       return;
     }
-    // (da cintura para cima: as pernas ficam sentadas, na cadeira)
-    o.p.posar([
-      ["sentado:inf", SEATED_AT, 1],
-      ["sentado:sup", SEATED_AT, 1 - em.w],
-      ...partes.map(([c, t, w]): Partes[number] => [`${c as "palmas" | "joinha" | "joinha2"}:sup`, t, w * em.w]),
-    ]);
+    const { sobe, segura, desce } = GESTO;
+    em.w = em.t < sobe ? ease(em.t / sobe) : em.t < sobe + segura ? 1 : 1 - ease(Math.min(1, (em.t - sobe - segura) / desce));
+    if (em.t >= sobe + segura + desce) return this.fimEmote(o);
+    // (a mão vira a do gesto no meio da subida, com a mão andando: a troca não aparece)
+    o.p.maoGesto(em.w > 0.35 ? (em.e as GestoMao) : null);
+    const { yaw, pitch } = em.mira;
+    o.p.olharPara(fwd(o.lugar.yaw + yaw).multiplyScalar(Math.cos(pitch)).setY(Math.sin(pitch)), em.w);
+  }
+
+  /** o joinha ou o dedo do meio acaba agora: a mão desce de onde está (a descida começa no peso de agora) */
+  private abreviar(em: { t: number }) {
+    const { sobe, segura, desce } = GESTO;
+    if (em.t < sobe) em.t = sobe + segura + desce * (1 - em.t / sobe);
+    else if (em.t < sobe + segura) em.t = sobe + segura;
+  }
+
+  private fimEmote(o: Ocupante) {
+    o.p.maoGesto(null);
+    o.p.olharPara(null);
+    o.p.posar([["sentado", SEATED_AT, 1]]);
+    o.emote = null;
+    if (o.eu) this.ev.emote?.(null);
   }
 
   /** põe as suas cartas na mesa (ou pega de volta; sem dizer, troca) */
@@ -996,13 +1127,14 @@ export class Sala3D {
     void this.ev.acao?.({ t: "mao", naMesa: v });
   }
 
-  /** faz um emote (um de cada vez) */
+  /** faz um emote (um de cada vez), para onde você está olhando */
   emote(e: Emote) {
     const me = this.eu;
     if (!me || this.fase !== "jogo" || me.emote || me.emotes.length) return false;
-    me.emotes.push(e);
+    const mira: Mira = { yaw: this.lookYaw, pitch: this.lookPitch };
+    me.emotes.push({ e, mira });
     this.ev.emote?.(e);
-    void this.ev.acao?.({ t: "emote", e });
+    void this.ev.acao?.({ t: "emote", e, ...mira });
     return true;
   }
 
@@ -1406,7 +1538,7 @@ export class Sala3D {
       if (x.id <= this.emoteVisto) continue;
       this.emoteVisto = x.id;
       const o = this.ocupantes.find((q) => q.seat.id === x.by);
-      if (o && !o.eu && !o.seat.saiu && o.emotes.length < 2) o.emotes.push(x.e);
+      if (o && !o.eu && !o.seat.saiu && o.emotes.length < 2) o.emotes.push({ e: x.e, mira: { yaw: x.yaw ?? 0, pitch: x.pitch ?? 0 } });
     }
 
     for (const c of v.table) {
@@ -1477,6 +1609,13 @@ export class Sala3D {
   private gesto(o: Ocupante, dt: number) {
     const g = o.gestos[0];
     if (!g) return;
+    // (no meio de um emote a carta espera, escondida: o joinha e o dedo do meio acabam já, as palmas vão até o fim)
+    const em = o.emote;
+    if (em && em.t > 0) {
+      if (!DUAS_MAOS[em.e]) this.abreviar(em);
+      g.m.visible = false;
+      return;
+    }
     g.t += dt;
     g.m.visible = true;
     const IDA = 0.6, VOLTA = 0.7;
@@ -1504,6 +1643,10 @@ export class Sala3D {
     o.mao = {};
     o.emotes = [];
     o.emote = null;
+    o.cartasR = null;
+    o.seguraL = false;
+    o.p.maoGesto(null);
+    o.p.olharPara(null);
     if (o.leque) o.leque.visible = false;
     if (o.pilha) o.pilha.visible = false;
   }

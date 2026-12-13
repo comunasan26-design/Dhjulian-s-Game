@@ -11,9 +11,15 @@
  *   fica no ponto do assento e qualquer uma senta no mesmo lugar. As de pé ("andar", sem sair do lugar, e "parado")
  *   ficam com o quadril em cima da origem e os pés no chão: o `root` vai onde a pessoa está.
  * - Braço: `reach` leva a mão direita até um ponto (IK de dois ossos por cima do clipe), para pôr cartas na mesa; com
- *   um giro, a mão também fica virada assim (a mão das cartas, `alvoPega`).
- * - Mãos do Meshy: nos gestos (joinha, dedo do meio) a mão direita vira a mão do gesto; segurando as cartas, a esquerda
- *   vira a mão que segura o maço (`segurarCartas`, `pega`).
+ *   um giro, a mão também fica virada assim (a mão das cartas, `alvoPega`), e com um polo o cotovelo aponta para ele.
+ * - Mãos do Meshy: nos gestos (joinha, dedo do meio) a mão direita vira a mão do gesto; segurando as cartas, as duas
+ *   viram a mão que segura o maço (a direita é a esquerda espelhada: `segurarCartas`, `pega`).
+ * - Respiração: sempre, bem de leve (12 a 15 por minuto): o alto das costas estica, as clavículas sobem um pouco, a
+ *   cabeça compensa e, no shader, o peito e a barriga crescem uns milímetros.
+ * - Olhar (`olharPara`): o tronco gira um pouco e o pescoço e a cabeça vão para a direção pedida (nos gestos).
+ * - Clavículas: por cima do clipe, não descem mais de uns 12° da posição neutra (`claviculas`).
+ * - Antebraço: o giro da mão em volta do antebraço (pronação e supinação) é repartido ao longo dele no shader
+ *   (`DollModel.torcao`), como o rádio girando em volta da ulna: sem isso o pulso afinava como um papel de bala.
  */
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
@@ -26,11 +32,10 @@ import type { Corpo } from "./solido";
 export const CLIPS = ["andar", "parado", "sentar", "sentado", "palmas", "joinha"] as const;
 export type Clip = (typeof CLIPS)[number];
 /**
- * numa pose montada, "joinha2" é outra cópia de "joinha" (para misturar dois instantes dele); "<clipe>:sup" é só da
- * cintura para cima (a coluna, a cabeça e os braços) e "sentado:inf" só o quadril e as pernas: sentado, o emote mexe
- * o tronco e os braços e as pernas ficam na cadeira
+ * numa pose montada, "<clipe>:sup" é só da cintura para cima (a coluna, a cabeça e os braços) e "sentado:inf" só o
+ * quadril e as pernas: sentado, o emote mexe o tronco e os braços e as pernas ficam na cadeira
  */
-export type Pose = Clip | "joinha2" | `${"sentado" | "palmas" | "joinha" | "joinha2"}:sup` | "sentado:inf";
+export type Pose = Clip | `${"sentado" | "palmas"}:sup` | "sentado:inf";
 /** os ossos de "sentado:inf" */
 const INF = /^(Hips|(Left|Right)(UpLeg|Leg|Foot|ToeBase))$/;
 export type Partes = [Pose, number, number][];
@@ -271,14 +276,12 @@ export type Lado = "L" | "R";
 export type GestoMao = "joinha" | "dedo";
 
 const GESTOS: GestoMao[] = ["joinha", "dedo"];
-/** quanto tempo a mão fica parada no alto, com o gesto (segundos) */
-const SEGURA = 1.4;
 
 /**
  * Mãos dos gestos, feitas no Meshy a partir da mão de cada personagem (scripts/maos.py): em metros para 1,7 m,
- * com a articulação do pulso na origem, o antebraço em -y (a mão em +y) e a frente da imagem em +z: no dedo do meio,
- * as costas da mão; no joinha, as costas e o lado do polegar (a imagem é de quem faz o gesto). `corte`: a pele da mão
- * do personagem some depois desses metros do pulso.
+ * com a articulação do pulso na origem, o antebraço em -y (a mão em +y: o polegar do joinha e o dedo do meio apontam
+ * para +y) e a frente da imagem em +z: no dedo do meio, as costas da mão; no joinha, as costas e o lado do polegar (a
+ * imagem é de quem faz o gesto). `corte`: a pele da mão do personagem some depois desses metros do pulso.
  */
 interface MaoGesto {
   cena: THREE.Object3D;
@@ -302,18 +305,52 @@ function loadMao(kind: DollKind, g: GestoMao | "cartas"): Promise<MaoGesto> {
   return p;
 }
 /**
- * quanto a mão de cada gesto gira em volta do antebraço, da frente da imagem virada para a frente da pessoa (graus).
- * O joinha vira 150°: os dedos dobrados e o polegar para quem está na mesa, as costas da mão e a unha do polegar para
- * quem faz (sem isso a pessoa via o próprio joinha de frente, como se fizesse o gesto para si mesma). O dedo do meio
- * fica: as costas da mão para a frente, a palma para quem faz.
+ * quanto a mão de cada gesto gira em volta do antebraço, da frente da imagem virada para quem recebe o gesto (graus).
+ * O joinha vira 150°: os dedos dobrados e o polegar para quem recebe, as costas da mão e a unha do polegar para quem
+ * faz (sem isso a pessoa via o próprio joinha de frente, como se fizesse o gesto para si mesma; com o antebraço em pé,
+ * é o antebraço em pronação, dentro do que ele gira). O dedo do meio fica: as costas da mão para quem recebe, a palma
+ * para quem faz (supinação).
  */
 const GIRO: Record<GestoMao, number> = { joinha: 150, dedo: 0 };
 
 /**
- * A mão esquerda que segura as cartas (scripts/maos.py, como as dos gestos, mas da mão esquerda: o polegar em -x e a
- * palma em +z). `pega`: onde ela prende o maço, no espaço da malha: o ponto de baixo da fenda entre o polegar e os
- * dedos (no meio dela), x para a direita das cartas (de quem olha a frente delas), y o alto e z a frente (para o
- * polegar: a frente das cartas fica para quem segura). `fenda`: a largura da fenda (o maço tem que caber nela).
+ * Na malha de um gesto (no espaço dela, com o toco do pulso embaixo e o gesto para cima, em +y): a direção do meio do
+ * toco do pulso até o ponto mais alto (a ponta do polegar ou do dedo do meio).
+ */
+function medirPonta(mao: THREE.Object3D): THREE.Vector3 {
+  mao.updateMatrixWorld(true);
+  const inv = mao.matrixWorld.clone().invert(), M = new THREE.Matrix4(), v = V();
+  const pts: THREE.Vector3[] = [];
+  mao.traverse((m) => {
+    if (!(m instanceof THREE.Mesh)) return;
+    const P = m.geometry.attributes.position;
+    M.multiplyMatrices(inv, m.matrixWorld);
+    for (let i = 0; i < P.count; i++) pts.push(v.fromBufferAttribute(P, i).applyMatrix4(M).clone());
+  });
+  if (!pts.length) return V().set(0, 1, 0);
+  let lo = pts[0], hi = pts[0];
+  for (const p of pts) {
+    if (p.y < lo.y) lo = p;
+    if (p.y > hi.y) hi = p;
+  }
+  const base = V();
+  let n = 0;
+  for (const p of pts) {
+    if (p.y >= lo.y + 0.004) continue;
+    base.add(p);
+    n++;
+  }
+  const d = hi.clone().sub(base.multiplyScalar(1 / n));
+  return d.lengthSq() > 1e-10 ? d.normalize() : V().set(0, 1, 0);
+}
+
+/**
+ * A mão que segura as cartas (scripts/maos.py, como as dos gestos, mas da mão esquerda: o polegar em -x e a palma em
+ * +z; a direita é ela espelhada em x). `m`: o grupo preso no osso da mão (sem espelho: o espelho fica na malha dentro
+ * dele). `pega`: onde ela prende o maço, no espaço do grupo: o ponto de baixo da fenda entre o polegar e os dedos (no
+ * meio dela), x para a direita das cartas (de quem olha a frente delas), y o alto e z a frente (para o polegar: a
+ * frente das cartas fica para quem segura). Na esquerda o maço vai para +x da fenda; na direita, para -x. `fenda`: a
+ * largura da fenda (o maço tem que caber nela).
  */
 interface MaoCartas {
   m: THREE.Object3D;
@@ -325,9 +362,37 @@ interface MaoCartas {
 const COTOVELO = 0.8;
 
 const LADOS: Lado[] = ["L", "R"];
+const LADO_NOME: Record<Lado, string> = { L: "Left", R: "Right" };
+const CIMA = new THREE.Vector3(0, 1, 0);
+/** o quanto a cabeça (com o pescoço) vira, no máximo, para olhar (rad) */
+const CABECA_MAX = 1.25;
+
+/**
+ * Respiração em repouso (0: o ar fora, 1: o peito cheio), na fração `f` do ciclo: puxa o ar em 40% dele, solta em 45%
+ * (a saída é mais longa que a entrada) e fica um instante parada antes de puxar de novo.
+ */
+export function folego(f: number) {
+  if (f < 0.4) return 0.5 - 0.5 * Math.cos((Math.PI * f) / 0.4);
+  if (f < 0.85) return 0.5 + 0.5 * Math.cos((Math.PI * (f - 0.4)) / 0.45);
+  return 0;
+}
+/**
+ * Quanto cada osso gira com o peito cheio (rad; bem de leve: a respiração calma mexe uns milímetros). O alto das costas
+ * estica (a coluna torácica), as clavículas sobem e o pescoço devolve o que as costas giraram (a cabeça não balança).
+ */
+const RESPIRA = { spine: 0.006, spine01: 0.003, clavicula: 0.009 };
+/**
+ * O quanto a clavícula pode descer da posição neutra, em relação ao peito (rad): a depressão dela é de uns 10°. Num
+ * dos esqueletos o clipe de sentado do Meshy derruba as clavículas uns 30° (o ombro despenca); CLAV_SUAVE é o joelho
+ * do limite (perto dele a clavícula vai freando, sem tranco).
+ */
+const CLAV_MAX = 0.21, CLAV_SUAVE = 0.05;
 /** ossos com pontos de contato (a mão e o antebraço não entram nos móveis; o pé fica em cima do chão) */
 const CONTATOS = ["LeftHand", "RightHand", "LeftForeArm", "RightForeArm", "LeftFoot", "LeftToeBase", "RightFoot", "RightToeBase", "LeftLeg", "RightLeg"];
 const PELE_A = V(), PELE_B = V(), ENC_UP = V(), PEGA_P = V(), PEGA_S = V();
+const GIRO_E = V(), RESP_X = V(), RESP_Z = V(), MIRA_H = V(), TW_P = V(), TW_S = V(), CLAV_U = V(), CLAV_D = V(), CLAV_E = V();
+const CLAV_M = new THREE.Matrix4();
+const TW_F = new THREE.Matrix4(), TW_H = new THREE.Matrix4(), TW_R = new THREE.Matrix4(), TW_B = new THREE.Matrix4(), TW_Q = new THREE.Quaternion();
 const PEGA_Q = new THREE.Quaternion();
 
 /**
@@ -359,23 +424,32 @@ export class Personagem {
   readonly standY: number;
   /** braços (ombro, cotovelo, mão) e para onde cada mão vai (com quanto de peso) */
   private arms: Record<Lado, THREE.Object3D[]>;
-  private ik: Record<Lado, { target: THREE.Vector3; w: number; q?: THREE.Quaternion; wq: number } | null> = { L: null, R: null };
+  private ik: Record<Lado, { target: THREE.Vector3; w: number; q?: THREE.Quaternion; wq: number; polo?: THREE.Vector3; wp: number } | null> = { L: null, R: null };
   private actions = new Map<Pose, THREE.AnimationAction>();
   private current: THREE.AnimationAction | null = null;
   /** pose montada com clipes parados (`posar`) em vez de um clipe tocando */
   private posada = false;
   private bones: THREE.Object3D;
   private gestosMao: Partial<Record<GestoMao, THREE.Object3D>> = {};
+  /** na malha de cada gesto: a direção do pulso até a ponta do polegar (joinha) ou do dedo do meio (`medirPonta`) */
+  private pontas: Partial<Record<GestoMao, THREE.Vector3>> = {};
   private gestoRef: { q: THREE.Quaternion; s: number };
-  /** de quando a quando (segundos de "joinha") a mão fica no alto, com o antebraço para cima: a mão do gesto vale ali */
-  private tempoGesto = { de: 0.8, p1: 1.6, pN: 1.6, ate: 3.1 };
   /** onde a pele da mão direita começa (na posição neutra), quando ela some num gesto */
   private planoMao: THREE.Plane | null = null;
   private gestoAgora: GestoMao | null = null;
-  /** a mão que segura as cartas (a esquerda), onde a pele da mão esquerda começa, e se ela está segurando */
-  private maoCartas: MaoCartas | null = null;
-  private planoMaoL: THREE.Plane | null = null;
-  private cartasAgora = false;
+  /** as mãos que seguram as cartas, onde a pele de cada mão do modelo começa, e quais estão segurando */
+  private maoCartas: Partial<Record<Lado, MaoCartas>> = {};
+  private planoCartas: Partial<Record<Lado, THREE.Plane>> = {};
+  private cartasAgora: Record<Lado, boolean> = { L: false, R: false };
+  /** respiração: onde está no ciclo (0 a 1) e quanto ele dura (s); `respira`: o peso (0 para) */
+  private resp = { f: Math.random(), periodo: 3.9 + Math.random() };
+  respira = 1;
+  /** para onde olhar (no mundo) e com quanto peso */
+  private mira: { d: THREE.Vector3; w: number } | null = null;
+  /** o antebraço na posição neutra (do cotovelo ao pulso), para repartir o giro da mão ao longo dele */
+  private antebraco: Record<Lado, { osso: number; e: THREE.Vector3; a: THREE.Vector3; l: number }>;
+  /** a inclinação de cada clavícula na posição neutra (rad; para cima +) */
+  private clavRest: Record<Lado, number>;
   /** malhas do personagem (para esconder na primeira pessoa) */
   readonly meshes: THREE.SkinnedMesh[] = [];
   /** o pano da saia (só nos vestidos) */
@@ -462,12 +536,6 @@ export class Personagem {
     this.root.add(this.body);
     this.mixer = new THREE.AnimationMixer(rigScene);
     for (const [name, clip] of rig.clips) this.actions.set(name, this.mixer.clipAction(clip));
-    const joinha = rig.clips.get("joinha");
-    if (joinha) {
-      const c = joinha.clone();
-      c.name = "joinha2";
-      this.actions.set("joinha2", this.mixer.clipAction(c));
-    }
     const parte = (de: Pose, nome: Pose, inf: boolean) => {
       const c = this.actions.get(de)?.getClip().clone();
       if (!c) return;
@@ -475,9 +543,24 @@ export class Personagem {
       c.tracks = c.tracks.filter((t) => INF.test(t.name.split(".")[0]) === inf);
       this.actions.set(nome, this.mixer.clipAction(c));
     };
-    for (const n of ["sentado", "palmas", "joinha", "joinha2"] as const) parte(n, `${n}:sup`, false);
+    for (const n of ["sentado", "palmas"] as const) parte(n, `${n}:sup`, false);
     parte("sentado", "sentado:inf", true);
     this.gestoRef = this.medirGesto();
+    // o antebraço na posição neutra e a respiração (os ossos e o eixo do tronco) para o shader
+    const ante = (l: Lado) => {
+      const e = this.juntaRest(`${LADO_NOME[l]}ForeArm`, this.corpo), h = this.juntaRest(`${LADO_NOME[l]}Hand`, this.corpo);
+      const d = h.clone().sub(e);
+      return { osso: this.osso(`${LADO_NOME[l]}ForeArm`), e, a: d.clone().normalize(), l: d.length() };
+    };
+    this.antebraco = { L: ante("L"), R: ante("R") };
+    const clav = (l: Lado) => {
+      const d = this.juntaRest(`${LADO_NOME[l]}Arm`, this.corpo).sub(this.juntaRest(`${LADO_NOME[l]}Shoulder`, this.corpo));
+      return Math.asin(THREE.MathUtils.clamp(d.normalize().y, -1, 1));
+    };
+    this.clavRest = { L: clav("L"), R: clav("R") };
+    doll.torcao(LADOS.map((l) => this.antebraco[l]));
+    const peito = this.juntaRest("Spine", this.corpo);
+    doll.respiracao(["Spine", "Spine01", "Spine02"].map((n) => this.osso(n)), peito, doll.bodyHeight / 1.7);
     // a saia (do corpo, na posição neutra do esqueleto)
     const corpo = this.corpo;
     if (kind !== "m") {
@@ -564,7 +647,7 @@ export class Personagem {
 
   /** o clipe tocando agora */
   get clip(): Clip | null {
-    for (const [name, a] of this.actions) if (a === this.current) return name.replace(/:.*$/, "").replace("joinha2", "joinha") as Clip;
+    for (const [name, a] of this.actions) if (a === this.current) return name.replace(/:.*$/, "") as Clip;
     return null;
   }
 
@@ -586,9 +669,9 @@ export class Personagem {
   /**
    * leva uma mão (a direita, se não disser) até `target` (no mundo), com peso `w` de 0 (o clipe) a 1; null solta. Com
    * `q`, a mão também fica virada assim (no mundo: o giro do osso da mão; com peso `wq`), e o cotovelo gira um pouco
-   * para o antebraço ir na direção dela.
+   * para o antebraço ir na direção dela. Com `polo` (no mundo, com peso `wp`), é o cotovelo que aponta para ele.
    */
-  reach(target: THREE.Vector3 | null, w = 1, lado: Lado = "R", q?: THREE.Quaternion, wq = w) {
+  reach(target: THREE.Vector3 | null, w = 1, lado: Lado = "R", q?: THREE.Quaternion, wq = w, polo?: THREE.Vector3, wp = 0) {
     const ik = this.ik[lado];
     if (!target || w <= 0) this.ik[lado] = null;
     else if (ik) {
@@ -597,7 +680,20 @@ export class Personagem {
       ik.wq = wq;
       if (q) (ik.q ??= q.clone()).copy(q);
       else delete ik.q;
-    } else this.ik[lado] = { target: target.clone(), w, q: q?.clone(), wq };
+      if (polo && wp > 0) (ik.polo ??= polo.clone()).copy(polo);
+      else delete ik.polo;
+      ik.wp = wp;
+    } else this.ik[lado] = { target: target.clone(), w, q: q?.clone(), wq, polo: polo && wp > 0 ? polo.clone() : undefined, wp };
+  }
+
+  /** olha para a direção `d` (no mundo) com peso `w` (o tronco gira um pouco e a cabeça vai para lá); null para */
+  olharPara(d: THREE.Vector3 | null, w = 1) {
+    if (!d || w <= 0 || d.lengthSq() < 1e-10) this.mira = null;
+    else {
+      this.mira ??= { d: V(), w };
+      this.mira.d.copy(d).normalize();
+      this.mira.w = Math.min(1, w);
+    }
   }
 
   /** ombro (no mundo) e comprimento do braço esticado */
@@ -625,19 +721,30 @@ export class Personagem {
    * dedo do meio, presa no osso da mão; `null` volta a mão do modelo. Antes de a mão carregar, nada muda.
    */
   maoGesto(g: GestoMao | null) {
+    if (this.gestoAgora === g) return;
     this.gestoAgora = g;
-    for (const [k, o] of Object.entries(this.gestosMao)) o.visible = k === g;
-    this.semMaos();
+    this.maosVisiveis();
   }
 
   /**
-   * Segurando as cartas, a mão esquerda do modelo some (o punho e a pulseira ficam) e no lugar vai a mão do Meshy que
-   * prende o maço entre o polegar e os dedos. Antes de ela carregar, nada muda (`pega` dá null).
+   * Segurando as cartas, a mão do modelo some (o punho e a pulseira ficam) e no lugar vai a mão do Meshy que prende o
+   * maço entre o polegar e os dedos: `L` a esquerda (a que leva o leque), `R` a direita (que ajuda do outro lado; o
+   * gesto, se houver, vale mais). Antes de ela carregar, nada muda (`pega` dá null).
    */
-  segurarCartas(on: boolean) {
-    if (this.cartasAgora === on) return;
-    this.cartasAgora = on;
-    if (this.maoCartas) this.maoCartas.m.visible = on;
+  segurarCartas(L: boolean, R = false) {
+    if (this.cartasAgora.L === L && this.cartasAgora.R === R) return;
+    this.cartasAgora = { L, R };
+    this.maosVisiveis();
+  }
+
+  /** quais mãos do Meshy aparecem (as do modelo que elas trocam somem) */
+  private maosVisiveis() {
+    const g = this.gestoAgora && this.gestosMao[this.gestoAgora] ? this.gestoAgora : null;
+    for (const [k, o] of Object.entries(this.gestosMao)) o.visible = k === g;
+    for (const l of LADOS) {
+      const mc = this.maoCartas[l];
+      if (mc) mc.m.visible = this.cartasAgora[l] && !(l === "R" && g);
+    }
     this.semMaos();
   }
 
@@ -646,7 +753,10 @@ export class Personagem {
     const maos: { osso: number; plano: THREE.Plane }[] = [];
     const g = this.gestoAgora && this.gestosMao[this.gestoAgora];
     if (g && this.planoMao) maos.push({ osso: this.osso("RightHand"), plano: this.planoMao });
-    if (this.cartasAgora && this.maoCartas && this.planoMaoL) maos.push({ osso: this.osso("LeftHand"), plano: this.planoMaoL });
+    for (const l of LADOS) {
+      const mc = this.maoCartas[l], pl = this.planoCartas[l];
+      if (mc?.m.visible && pl) maos.push({ osso: this.osso(`${LADO_NOME[l]}Hand`), plano: pl });
+    }
     this.doll.semMao(maos);
   }
 
@@ -654,9 +764,9 @@ export class Personagem {
    * Onde a mão das cartas prende o maço agora (no mundo): o ponto e o giro (x para a direita das cartas, y o alto,
    * z a frente); as medidas da mão são para 1,7 m (vezes `scale` no mundo). null: a mão não carregou ou não segura.
    */
-  pega(p = V(), q = new THREE.Quaternion()): { p: THREE.Vector3; q: THREE.Quaternion; fenda: number } | null {
-    const mc = this.maoCartas;
-    if (!mc || !this.cartasAgora) return null;
+  pega(p = V(), q = new THREE.Quaternion(), lado: Lado = "L"): { p: THREE.Vector3; q: THREE.Quaternion; fenda: number } | null {
+    const mc = this.maoCartas[lado];
+    if (!mc || !this.cartasAgora[lado]) return null;
     mc.m.updateWorldMatrix(true, false);
     mc.m.matrixWorld.decompose(p, q, PEGA_S);
     p.add(PEGA_P.copy(mc.pega).multiplyScalar(this.scale).applyQuaternion(q));
@@ -664,12 +774,17 @@ export class Personagem {
     return { p, q, fenda: mc.fenda };
   }
 
+  /** a largura da fenda da mão das cartas (o maço tem que caber nela), mesmo sem estar segurando */
+  get fenda() {
+    return this.maoCartas.L?.fenda ?? 0.007;
+  }
+
   /**
    * Para a mão das cartas prender o maço em `p` virado `q` (no mundo, como em `pega`): onde vai o pulso e o giro do
    * osso da mão (para `reach`). null: a mão não carregou.
    */
-  alvoPega(p: THREE.Vector3, q: THREE.Quaternion): { pulso: THREE.Vector3; mao: THREE.Quaternion } | null {
-    const mc = this.maoCartas;
+  alvoPega(p: THREE.Vector3, q: THREE.Quaternion, lado: Lado = "L"): { pulso: THREE.Vector3; mao: THREE.Quaternion } | null {
+    const mc = this.maoCartas[lado];
     if (!mc) return null;
     const malha = q.clone().multiply(PEGA_Q.copy(mc.pegaQ).invert());
     const mao = malha.clone().multiply(PEGA_Q.copy(mc.m.quaternion).invert());
@@ -687,38 +802,50 @@ export class Personagem {
     mao.quaternion.copy(this.gestoRef.q).multiply(giro);
     mao.scale.setScalar(this.gestoRef.s);
     mao.visible = false;
+    this.pontas[g] = medirPonta(mao);
     this.arms.R[2].add(mao);
     this.gestosMao[g] = mao;
     this.planoMao ??= this.medirPulso(m.corte);
     if (this.gestoAgora === g) this.maoGesto(g);
   }
 
-  /** a mão das cartas vai para o osso da mão esquerda, com a palma e o polegar onde estão os da mão do modelo */
+  /**
+   * As mãos das cartas vão para os ossos das mãos, com a palma e o polegar onde estão os da mão do modelo: a esquerda
+   * como veio, a direita espelhada (o espelho fica na malha, dentro de um grupo sem espelho, para o giro do grupo e o
+   * ponto da pega continuarem um giro de verdade)
+   */
   private porMaoCartas(m: MaoGesto) {
     const e = m.extras.pega as number[] | undefined;
     if (!Array.isArray(e) || e.length !== 9) return;
-    const hand = this.arms.L[2];
-    const mao = m.cena.clone();
-    mao.quaternion.copy(this.medirMaoEsq());
     this.root.updateMatrixWorld(true);
-    mao.scale.setScalar(this.scale / hand.getWorldScale(V()).x);
-    mao.visible = this.cartasAgora;
-    hand.add(mao);
-    const [p, n, u] = [V().fromArray(e, 0), V().fromArray(e, 3), V().fromArray(e, 6)];
-    const pegaQ = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(u.clone().cross(n), u, n));
-    this.maoCartas = { m: mao, pega: p, pegaQ, fenda: Number(m.extras.fenda) || 0.007 };
-    this.planoMaoL = this.medirPulso(m.corte, "LeftHand");
-    this.semMaos();
+    for (const l of LADOS) {
+      const hand = this.arms[l][2];
+      const esp = l === "R" ? -1 : 1;
+      const mao = new THREE.Group();
+      const malha = m.cena.clone();
+      malha.scale.set(esp, 1, 1);
+      mao.add(malha);
+      mao.quaternion.copy(this.medirMaoCartas(l));
+      mao.scale.setScalar(this.scale / hand.getWorldScale(V()).x);
+      mao.visible = false;
+      hand.add(mao);
+      const [p, n, u] = [0, 3, 6].map((k) => V().set(esp * e[k], e[k + 1], e[k + 2]));
+      const pegaQ = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(u.clone().cross(n), u, n));
+      this.maoCartas[l] = { m: mao, pega: p, pegaQ, fenda: Number(m.extras.fenda) || 0.007 };
+      this.planoCartas[l] = this.medirPulso(m.corte, `${LADO_NOME[l]}Hand`);
+    }
+    this.maosVisiveis();
   }
 
   /**
-   * O giro da mão das cartas no espaço do osso da mão esquerda: +y do pulso para os dedos, +z a palma e o polegar em
-   * -x, como a mão do modelo na posição neutra (de pé, o polegar para a frente da pessoa).
+   * O giro da mão das cartas no espaço do osso da mão: +y do pulso para os dedos, +z a palma e o polegar para a
+   * frente da pessoa (na esquerda, -x da malha; na direita espelhada, +x), como a mão do modelo na posição neutra.
    */
-  private medirMaoEsq(): THREE.Quaternion {
+  private medirMaoCartas(lado: Lado): THREE.Quaternion {
     const mesh = this.corpo;
-    const i = this.osso("LeftHand");
-    const pulso = this.juntaRest("LeftHand", mesh);
+    const nome = `${LADO_NOME[lado]}Hand`;
+    const i = this.osso(nome);
+    const pulso = this.juntaRest(nome, mesh);
     const meio = V();
     let n = 0;
     const r = mesh.geometry.attributes.rest, si = mesh.geometry.attributes.skinIndex, sw = mesh.geometry.attributes.skinWeight;
@@ -732,7 +859,8 @@ export class Personagem {
       n++;
     }
     const Y = meio.divideScalar(Math.max(1, n)).sub(pulso).normalize();
-    const X = new THREE.Vector3(0, 0, -1).addScaledVector(Y, Y.z).normalize();
+    const sx = lado === "L" ? -1 : 1;
+    const X = new THREE.Vector3(0, 0, sx).addScaledVector(Y, -sx * Y.z).normalize();
     const Z = X.clone().cross(Y);
     // (da posição neutra para o mundo agora, e do mundo para o osso)
     this.root.updateMatrixWorld(true);
@@ -743,13 +871,13 @@ export class Personagem {
   }
 
   /**
-   * Como a mão do gesto fica no alto de "joinha" (no espaço do osso da mão): o toco do pulso no antebraço e a frente
-   * da imagem para a frente da pessoa (e depois o GIRO do gesto); e o tamanho (as mãos são para 1,7 m).
+   * Como a mão do gesto fica presa no osso da mão (no espaço dele), medido no alto de "joinha": o toco do pulso no
+   * antebraço e a frente da imagem para a frente da pessoa (e depois o GIRO do gesto); e o tamanho (as mãos são para
+   * 1,7 m). O gesto mesmo é montado na cena (`alvoMaoGesto`): isto só diz como a malha fica no osso.
    */
   private medirGesto() {
     const hand = this.arms.R[2], fore = this.arms.R[1];
-    // o clipe levanta a mão e sacode três vezes (entre uma e outra o antebraço quase deita): os picos (antebraço bem
-    // para cima), e quando ele passa de uns 27° na subida e na descida (a mão do gesto vale entre os dois)
+    // (o primeiro pico do clipe: o antebraço bem para cima)
     const subida: number[] = [];
     const d = this.duration("joinha"), dt = 0.05;
     for (let t = 0; t <= d; t += dt) {
@@ -758,15 +886,8 @@ export class Personagem {
       this.root.updateMatrixWorld(true);
       subida.push(hand.getWorldPosition(V()).sub(fore.getWorldPosition(V())).normalize().y);
     }
-    const picos = subida.map((y, i) => (y > 0.7 && y >= (subida[i - 1] ?? -1) && y >= (subida[i + 1] ?? -1) ? i : -1)).filter((i) => i >= 0);
-    if (picos.length) {
-      const p1 = picos[0], pN = picos[picos.length - 1];
-      let de = p1, ate = pN;
-      while (de > 0 && subida[de - 1] > 0.45) de--;
-      while (ate < subida.length - 1 && subida[ate + 1] > 0.45) ate++;
-      this.tempoGesto = { de: de * dt, p1: p1 * dt, pN: pN * dt, ate: (ate + 1) * dt };
-    }
-    this.posar([["joinha", this.tempoGesto.p1, 1]]);
+    const p1 = subida.findIndex((y, i) => y > 0.7 && y >= (subida[i - 1] ?? -1) && y >= (subida[i + 1] ?? -1));
+    this.posar([["joinha", p1 >= 0 ? p1 * dt : 1.6, 1]]);
     const h = hand.getWorldPosition(V()), f = fore.getWorldPosition(V());
     const Y = h.clone().sub(f).normalize();
     const frente = new THREE.Vector3(0, 0, 1).transformDirection(this.root.matrixWorld);
@@ -781,21 +902,25 @@ export class Personagem {
   }
 
   /**
-   * Joinha e dedo do meio, no instante `t`: a subida de "joinha" até o primeiro pico, a mão parada no alto (indo
-   * devagar da pose do primeiro pico para a do último, sem as sacudidas do meio) por SEGURA segundos e a descida a
-   * partir do último pico. `mao`: se a mão do gesto vale; `dur`: quanto dura tudo.
+   * O giro do osso da mão direita (no mundo) para a mão do gesto `g` ficar com o polegar (joinha) ou o dedo do meio
+   * (a ponta dele, vista do pulso: numa das malhas o polegar sai 27° do eixo da mão) apontando para `eixo` e a frente do gesto (o que GIRO diz que vai para quem recebe) para `frente`. null: a mão do
+   * gesto não carregou.
    */
-  poseGesto(t: number): { partes: Partes; mao: boolean; dur: number } {
-    const { de, p1, pN, ate } = this.tempoGesto;
-    const d = this.duration("joinha");
-    const dur = d - (pN - p1) + SEGURA;
-    if (t < p1) return { partes: [["joinha", t, 1]], mao: t > de, dur };
-    if (t < p1 + SEGURA) {
-      const k = THREE.MathUtils.smoothstep((t - p1) / SEGURA, 0, 1);
-      return { partes: [["joinha", p1, 1 - k], ["joinha2", pN, k]], mao: true, dur };
-    }
-    const tc = Math.min(d, pN + t - p1 - SEGURA);
-    return { partes: [["joinha", tc, 1]], mao: tc < ate, dur };
+  alvoMaoGesto(g: GestoMao, eixo: THREE.Vector3, frente: THREE.Vector3): THREE.Quaternion | null {
+    const mao = this.gestosMao[g];
+    if (!mao) return null;
+    const giro = THREE.MathUtils.degToRad(GIRO[g]);
+    const Y = eixo.clone().normalize();
+    const Z = frente.clone().addScaledVector(Y, -frente.dot(Y));
+    if (Z.lengthSq() < 1e-8) return null;
+    Z.normalize();
+    const mundo = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(Y.clone().cross(Z), Y, Z));
+    // (na malha: o eixo é a direção da ponta do dedo, e a frente, +z girado de volta pelo GIRO, em pé nela)
+    const my = (this.pontas[g] ?? V().set(0, 1, 0)).clone();
+    const mz = V().set(Math.sin(-giro), 0, Math.cos(-giro));
+    mz.addScaledVector(my, -mz.dot(my)).normalize();
+    const malha = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(my.clone().cross(mz), my, mz));
+    return mundo.multiply(malha.invert()).multiply(mao.quaternion.clone().invert());
   }
 
   /**
@@ -860,16 +985,152 @@ export class Personagem {
         b.quaternion.multiply(IK_R.setFromAxisAngle(eixo.applyQuaternion(IK_Q).normalize(), this.curva));
       }
     }
+    this.claviculas();
+    this.respirar(dt);
+    this.aplicarMira();
     if (quadril) this.prender(quadril);
     for (const l of LADOS) {
       const ik = this.ik[l];
       if (!ik) continue;
       this.solveArm(l, ik.target, Math.min(1, ik.w));
+      const wp = ik.polo ? Math.min(1, ik.wp) : 0;
+      if (ik.polo && wp > 0) this.polo(l, ik.polo, wp);
       if (ik.q && ik.wq > 0) {
-        this.cotovelo(l, ik.q, Math.min(1, ik.wq));
+        // (com o polo mandando no cotovelo, a busca do cotovelo vale só o que sobra)
+        if (wp < 1) this.cotovelo(l, ik.q, Math.min(1, ik.wq) * (1 - wp));
         this.virarMao(l);
       }
     }
+    this.torcer();
+  }
+
+  /** gira o osso `b` em volta do eixo `eixo` (no mundo, pela junta dele), por cima do clipe */
+  private girar(b: THREE.Object3D | undefined, eixo: THREE.Vector3, ang: number) {
+    if (!b || !ang) return;
+    this.tocar(b);
+    b.getWorldQuaternion(IK_Q).invert();
+    b.quaternion.multiply(IK_R.setFromAxisAngle(GIRO_E.copy(eixo).applyQuaternion(IK_Q).normalize(), ang));
+    b.updateMatrixWorld(true);
+  }
+
+  private ossoNome(nome: string) {
+    let b = this.ossosNome.get(nome);
+    if (b === undefined) this.ossosNome.set(nome, (b = this.bones.getObjectByName(nome) ?? null));
+    return b ?? undefined;
+  }
+  private readonly ossosNome = new Map<string, THREE.Object3D | null>();
+
+  /**
+   * As clavículas não descem mais que CLAV_MAX da posição neutra (medida no peito: o alto dele na posição neutra, levado
+   * pelo osso "Spine"); o que o clipe passar disso sobe, girando a clavícula em volta do eixo que a levanta.
+   */
+  private claviculas() {
+    const peito = this.ossoNome("Spine"), sk = this.corpo.skeleton, i = this.osso("Spine");
+    if (!peito || i < 0) return;
+    this.root.updateMatrixWorld(true);
+    CLAV_M.multiplyMatrices(peito.matrixWorld, sk.boneInverses[i]).multiply(this.corpo.bindMatrix);
+    const up = CLAV_U.set(0, 1, 0).transformDirection(CLAV_M);
+    for (const l of LADOS) {
+      const ombro = this.ossoNome(`${LADO_NOME[l]}Shoulder`), braco = this.ossoNome(`${LADO_NOME[l]}Arm`);
+      if (!ombro || !braco) continue;
+      const d = braco.getWorldPosition(CLAV_D).sub(ombro.getWorldPosition(CLAV_E)).normalize();
+      const e = Math.asin(THREE.MathUtils.clamp(d.dot(up), -1, 1));
+      const lim = this.clavRest[l] - CLAV_MAX;
+      if (e >= lim + CLAV_SUAVE) continue;
+      const alvo = lim + CLAV_SUAVE * Math.exp((e - lim - CLAV_SUAVE) / CLAV_SUAVE);
+      this.girar(ombro, CLAV_E.crossVectors(d, up).normalize(), alvo - e);
+    }
+  }
+
+  /**
+   * Respiração (por cima do clipe e antes da IK: as mãos que seguram algo ficam onde estão): o alto das costas estica
+   * um pouco, as clavículas sobem e o pescoço devolve o giro das costas; no shader, o peito e a barriga crescem.
+   */
+  private respirar(dt: number) {
+    const r = this.resp;
+    r.f = (r.f + dt / r.periodo) % 1;
+    const b = folego(r.f) * this.respira;
+    this.doll.respirar(b);
+    if (b <= 0) return;
+    this.root.updateMatrixWorld(true);
+    const lado = RESP_X.set(1, 0, 0).transformDirection(this.root.matrixWorld);
+    const frente = RESP_Z.set(0, 0, 1).transformDirection(this.root.matrixWorld);
+    this.girar(this.ossoNome("Spine"), lado, -RESPIRA.spine * b);
+    this.girar(this.ossoNome("Spine01"), lado, -RESPIRA.spine01 * b);
+    this.girar(this.ossoNome("neck"), lado, (RESPIRA.spine + RESPIRA.spine01) * b);
+    this.girar(this.ossoNome("LeftShoulder"), frente, RESPIRA.clavicula * b);
+    this.girar(this.ossoNome("RightShoulder"), frente, -RESPIRA.clavicula * b);
+  }
+
+  /**
+   * Olhar (`olharPara`): o tronco vira até 35% do ângulo (no máximo 0,4 rad, repartido pelas três vértebras: a lombar
+   * gira menos), e o pescoço (40%) e a cabeça (60%) levam o rosto (a direção da cabeça até "headfront") para lá, até
+   * CABECA_MAX.
+   */
+  private aplicarMira() {
+    const m = this.mira;
+    if (!m) return;
+    this.root.updateMatrixWorld(true);
+    const f = RESP_Z.set(0, 0, 1).transformDirection(this.root.matrixWorld).setY(0).normalize();
+    const dh = MIRA_H.set(m.d.x, 0, m.d.z);
+    if (dh.lengthSq() > 1e-8) {
+      dh.normalize();
+      const a = Math.atan2(f.z * dh.x - f.x * dh.z, f.x * dh.x + f.z * dh.z);
+      const tronco = THREE.MathUtils.clamp(0.35 * a, -0.4, 0.4) * m.w;
+      this.girar(this.ossoNome("Spine02"), CIMA, 0.25 * tronco);
+      this.girar(this.ossoNome("Spine01"), CIMA, 0.35 * tronco);
+      this.girar(this.ossoNome("Spine"), CIMA, 0.4 * tronco);
+    }
+    const cab = this.ossoNome("Head"), fr = this.ossoNome("headfront");
+    if (!cab || !fr) return;
+    const h = cab.getWorldPosition(V());
+    const rosto = fr.getWorldPosition(V()).sub(h).normalize();
+    const eixo = rosto.clone().cross(m.d);
+    if (eixo.lengthSq() < 1e-10) return;
+    eixo.normalize();
+    const ang = Math.min(CABECA_MAX, angle(rosto, m.d)) * m.w;
+    this.girar(this.ossoNome("neck"), eixo, 0.4 * ang);
+    this.girar(cab, eixo, 0.6 * ang);
+  }
+
+  /** o cotovelo gira em volta da linha do ombro ao pulso (o pulso fica onde está) até apontar para `polo` */
+  private polo(l: Lado, polo: THREE.Vector3, w: number) {
+    const [A, B, C] = this.arms[l];
+    this.root.updateMatrixWorld(true);
+    const a = A.getWorldPosition(V()), c = C.getWorldPosition(V());
+    const eixo = c.clone().sub(a);
+    if (eixo.lengthSq() < 1e-10) return;
+    eixo.normalize();
+    const e = B.getWorldPosition(V()).sub(a), p = polo.clone().sub(a);
+    e.addScaledVector(eixo, -e.dot(eixo));
+    p.addScaledVector(eixo, -p.dot(eixo));
+    if (e.lengthSq() < 1e-10 || p.lengthSq() < 1e-10) return;
+    this.girar(A, eixo, Math.atan2(e.clone().cross(p).dot(eixo), e.dot(p)) * w);
+    this.root.updateMatrixWorld(true);
+  }
+
+  /**
+   * O giro da mão em volta do antebraço (em relação à posição neutra) vai para o shader, que o reparte ao longo do
+   * antebraço: chamado depois de tudo que mexe nos braços no quadro.
+   */
+  torcer() {
+    const sk = this.corpo.skeleton, m = this.corpo;
+    m.updateMatrixWorld(true);
+    const angs = LADOS.map((l) => {
+      const fa = this.antebraco[l];
+      const h = this.osso(`${LADO_NOME[l]}Hand`);
+      if (fa.osso < 0 || h < 0) return 0;
+      // (o que a mão fez em relação ao antebraço, no espaço da malha na posição neutra)
+      TW_F.multiplyMatrices(sk.bones[fa.osso].matrixWorld, sk.boneInverses[fa.osso]);
+      TW_H.multiplyMatrices(sk.bones[h].matrixWorld, sk.boneInverses[h]);
+      // (bindMatrixInverse é o inverso do mundo da malha, não do bindMatrix)
+      TW_R.copy(TW_F).invert().multiply(TW_H).premultiply(TW_B.copy(m.bindMatrix).invert()).multiply(m.bindMatrix);
+      TW_R.decompose(TW_P, TW_Q, TW_S);
+      const t = TW_Q.x * fa.a.x + TW_Q.y * fa.a.y + TW_Q.z * fa.a.z;
+      const ang = 2 * Math.atan2(t, TW_Q.w);
+      return Math.atan2(Math.sin(ang), Math.cos(ang));
+    });
+    this.doll.torcaoAng(angs[0], angs[1]);
   }
 
   /** a mão vira como `reach` mandou (depois de qualquer coisa mexer no braço) */
@@ -1126,6 +1387,7 @@ export class Personagem {
       }
       this.virarMao(l);
     }
+    this.torcer();
   }
 
   /**
