@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { AVATAR_DEFAULT } from "../lib/avatar";
-import { applyMesa3D, createMesa3D, lugares, MESA, mesa3dView, PERIMETRO, RECUO, stepMesa3DBots, type Rng } from "./mesa3d";
+import { applyMesa3D, createMesa3D, lugares, MESA, MIRA, mesa3dView, PERIMETRO, RECUO, stepMesa3DBots, type Rng } from "./mesa3d";
 
 /** sorteio previsível */
 function rng(seed = 1): Rng {
@@ -100,5 +100,37 @@ describe("mesa da sala de depuração", () => {
     ]);
     // depois de um tempo saem da lista
     expect(mesa3dView(s, "b", 13_000).emotes.map((e) => e.id)).toEqual([3]);
+  });
+
+  it("o emote leva para onde a pessoa olha (dentro dos limites do olhar)", () => {
+    const s = createMesa3D(humans, [], rng(), 0);
+    expect(applyMesa3D(s, "a", { t: "emote", e: "joinha", yaw: 0.4, pitch: -0.2 }, rng(), 0)).toBeNull();
+    expect(applyMesa3D(s, "b", { t: "emote", e: "dedo", yaw: 9, pitch: "x" as never }, rng(), 0)).toBeNull();
+    expect(applyMesa3D(s, "a", { t: "emote", e: "palmas" }, rng(), 5000)).toBeNull();
+    expect(s.emotes?.map((e) => [e.e, e.yaw, e.pitch])).toEqual([
+      ["joinha", 0.4, -0.2],
+      ["dedo", MIRA.yaw, 0],
+      ["palmas", 0, 0],
+    ]);
+  });
+
+  it("o bot faz o emote olhando para outra pessoa da mesa", () => {
+    const s = createMesa3D([humans[0]], [{ id: "bot-1", name: "Grimbold" }, { id: "bot-2", name: "Brunilda" }], rng(), 0);
+    const r = rng(3);
+    for (let t = 0; t < 80; t++) stepMesa3DBots(s, r, s.botNextAt);
+    const ls = lugares(3);
+    expect(s.emotes?.length).toBeGreaterThan(0);
+    for (const e of s.emotes ?? []) {
+      const i = s.seats.findIndex((p) => p.id === e.by);
+      const a = ls[i];
+      // a direção é a de um dos outros lugares (virando no máximo o que a câmera vira)
+      const acerta = ls.some((b, j) => {
+        if (j === i) return false;
+        const rel = Math.atan2(b.x - a.x, b.z - a.z) - a.yaw;
+        const yaw = Math.max(-MIRA.yaw, Math.min(MIRA.yaw, Math.atan2(Math.sin(rel), Math.cos(rel))));
+        return Math.abs(yaw - (e.yaw ?? 9)) < 0.002;
+      });
+      expect(acerta).toBe(true);
+    }
   });
 });

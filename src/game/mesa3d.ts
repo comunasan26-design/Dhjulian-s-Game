@@ -69,8 +69,19 @@ export interface Assento {
 export const EMOTES = ["dedo", "joinha", "palmas"] as const;
 export type Emote = (typeof EMOTES)[number];
 
+/**
+ * para onde quem faz o emote está olhando, em relação ao lugar dele: `yaw` para a esquerda (rad, 0 = para a frente,
+ * para a mesa) e `pitch` para cima (rad). O joinha e o dedo do meio vão nessa direção.
+ */
+export interface Mira {
+  yaw: number;
+  pitch: number;
+}
+/** os limites do olhar (os mesmos da câmera em primeira pessoa) */
+export const MIRA = { yaw: 1.3, pitchMin: -1.05, pitchMax: 0.25 };
+
 /** um emote feito na mesa (os outros veem pelo `id`, que só cresce) */
-export interface EmoteFeito {
+export interface EmoteFeito extends Partial<Mira> {
   id: number;
   by: string;
   e: Emote;
@@ -119,7 +130,7 @@ export type Mesa3DAction =
   | { t: "pegar"; uid: number }
   | { t: "comprar"; deck: CardDef["deck"] }
   | { t: "mao"; naMesa: boolean }
-  | { t: "emote"; e: Emote };
+  | ({ t: "emote"; e: Emote } & Partial<Mira>);
 
 export const MESA3D_ACOES: readonly Mesa3DAction["t"][] = ["jogar", "pegar", "comprar", "mao", "emote"];
 
@@ -232,15 +243,33 @@ export function applyMesa3D(s: Mesa3DState, userId: string, a: Mesa3DAction, rng
   }
   if (a.t === "emote") {
     if (!EMOTES.includes(a.e)) return "Emote inválido.";
-    return emote(s, userId, a.e, now) ? null : "Espere o outro emote acabar.";
+    return emote(s, userId, a.e, now, mira(a)) ? null : "Espere o outro emote acabar.";
   }
   return "Ação inválida.";
 }
 
-function emote(s: Mesa3DState, by: string, e: Emote, now: number) {
+/** a direção do olhar que veio na ação, dentro dos limites (sem ela, para a frente) */
+function mira(a: Partial<Mira>): Mira {
+  const n = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+  const r = (v: number) => Math.round(v * 1000) / 1000;
+  return { yaw: r(clamp(n(a.yaw), -MIRA.yaw, MIRA.yaw)), pitch: r(clamp(n(a.pitch), MIRA.pitchMin, MIRA.pitchMax)) };
+}
+
+/** um bot olha para outra pessoa da mesa (sorteada) */
+function miraBot(s: Mesa3DState, i: number, rng: Rng): Mira {
+  const ls = lugares(s.seats.length);
+  const outros = ls.map((_, j) => j).filter((j) => j !== i && !s.seats[j].saiu);
+  if (!outros.length) return { yaw: 0, pitch: 0 };
+  const a = ls[i], b = ls[outros[rng.int(outros.length)]];
+  const yaw = Math.atan2(b.x - a.x, b.z - a.z) - a.yaw;
+  // (para a esquerda é positivo, como a câmera: o ângulo em y cresce para a esquerda de quem olha para +z)
+  return mira({ yaw: Math.atan2(Math.sin(yaw), Math.cos(yaw)), pitch: -0.05 });
+}
+
+function emote(s: Mesa3DState, by: string, e: Emote, now: number, m: Mira) {
   const lista = (s.emotes ??= []);
   if (lista.some((x) => x.by === by && now - x.at < EMOTE_MS)) return false;
-  lista.push({ id: (lista.at(-1)?.id ?? 0) + 1, by, e, at: now });
+  lista.push({ id: (lista.at(-1)?.id ?? 0) + 1, by, e, at: now, ...m });
   if (lista.length > EMOTES_MAX) lista.splice(0, lista.length - EMOTES_MAX);
   return true;
 }
@@ -253,7 +282,7 @@ export function stepMesa3DBots(s: Mesa3DState, rng: Rng, now: number): boolean {
   if (!bots.length) return true;
   const { p, i } = bots[rng.int(bots.length)];
   // (de vez em quando um bot bate palmas ou faz joinha em vez de jogar)
-  if (rng.int(6) === 0 && emote(s, p.id, rng.int(2) ? "palmas" : "joinha", now)) return true;
+  if (rng.int(6) === 0 && emote(s, p.id, rng.int(2) ? "palmas" : "joinha", now, miraBot(s, i, rng))) return true;
   const hand = (s.hands[p.id] ??= []);
   if (hand.length < 2) {
     comprar(s, p.id, "door", rng);

@@ -196,6 +196,71 @@ for (int k = 0; k < 4; k++) {
 #endif`;
 
 /**
+ * Pronação e supinação (sala 3D): o giro da mão em volta do antebraço, em relação à posição neutra (uTwAng, um por
+ * braço), é repartido ao longo do antebraço como o rádio girando em volta da ulna: os vértices presos no osso do
+ * antebraço (uTwOsso) giram em volta da linha do cotovelo (uTwE) ao pulso (direção uTwA, comprimento uTwL) o tanto que
+ * estão perto do pulso. No pulso o antebraço gira o mesmo que a mão e no cotovelo nada: sem isso, com a mão virada, a
+ * pele do pulso (metade de cada osso) afinava como um papel de bala.
+ */
+const TORCAO_DECL = /* glsl */ `
+uniform vec2 uTwOsso;
+uniform vec3 uTwE[2], uTwA[2];
+uniform float uTwL[2], uTwAng[2];
+mat4 twistM(vec3 p, vec3 a, float ang) {
+  float c = cos(ang), s = sin(ang), t = 1.0 - c;
+  mat3 R = mat3(
+    t * a.x * a.x + c, t * a.x * a.y + s * a.z, t * a.x * a.z - s * a.y,
+    t * a.x * a.y - s * a.z, t * a.y * a.y + c, t * a.y * a.z + s * a.x,
+    t * a.x * a.z + s * a.y, t * a.y * a.z - s * a.x, t * a.z * a.z + c);
+  return mat4(vec4(R[0], 0.0), vec4(R[1], 0.0), vec4(R[2], 0.0), vec4(p - R * p, 1.0));
+}`;
+const TORCAO_GLSL = /* glsl */ `
+#ifdef USE_SKINNING
+for (int i = 0; i < 2; i++) {
+  if (uTwOsso[i] < 0.0 || abs(uTwAng[i]) < 1e-4) continue;
+  float twS = clamp(dot(position - uTwE[i], uTwA[i]) / uTwL[i], 0.0, 1.0);
+  // (o giro em volta do antebraço no espaço em que os ossos recebem o vértice: o do bindMatrix, que só gira e anda;
+  // o bindMatrixInverse do three não é o inverso dele, é o do mundo da malha)
+  vec3 twE = (bindMatrix * vec4(uTwE[i], 1.0)).xyz;
+  vec3 twA = normalize(mat3(bindMatrix) * uTwA[i]);
+  mat4 twT = twistM(twE, twA, uTwAng[i] * twS);
+  if (abs(skinIndex.x - uTwOsso[i]) < 0.5) boneMatX = boneMatX * twT;
+  if (abs(skinIndex.y - uTwOsso[i]) < 0.5) boneMatY = boneMatY * twT;
+  if (abs(skinIndex.z - uTwOsso[i]) < 0.5) boneMatZ = boneMatZ * twT;
+  if (abs(skinIndex.w - uTwOsso[i]) < 0.5) boneMatW = boneMatW * twT;
+}
+#endif`;
+
+/**
+ * Respiração (sala 3D): com o peito cheio (uResp de 0 a 1), o tórax (os vértices dos ossos uRespOssos.x, o alto das
+ * costas, e uRespOssos.y, o meio) cresce em volta do eixo do tronco (uRespC, na posição neutra): mais para a frente
+ * (o esterno vai para a frente e para cima), um pouco para os lados e quase nada para trás (as costas ficam na
+ * cadeira); a barriga (uRespOssos.z e parte do meio) vai para a frente. Uns milímetros: é a respiração calma.
+ */
+const RESPIRA_DECL = /* glsl */ `
+uniform float uResp, uRespK;
+uniform vec3 uRespOssos, uRespC;`;
+const RESPIRA_GLSL = /* glsl */ `
+#ifdef USE_SKINNING
+if (uResp > 0.0) {
+  float rPeito = 0.0, rBarriga = 0.0;
+  for (int k = 0; k < 4; k++) {
+    float rI = skinIndex[k], rW = skinWeight[k];
+    if (abs(rI - uRespOssos.x) < 0.5) rPeito += rW;
+    else if (abs(rI - uRespOssos.y) < 0.5) {
+      rPeito += 0.6 * rW;
+      rBarriga += 0.4 * rW;
+    } else if (abs(rI - uRespOssos.z) < 0.5) rBarriga += rW;
+  }
+  vec3 rr = transformed - uRespC;
+  float rFrente = max(rr.z, 0.0), rTras = min(rr.z, 0.0);
+  vec3 rD = vec3(rr.x * 0.009, 0.0012 * uRespK, rFrente * 0.022 + rTras * 0.003) * rPeito
+    + vec3(rr.x * 0.004, 0.0, rFrente * 0.025) * rBarriga;
+  transformed += rD * uResp;
+}
+#endif`;
+
+/**
  * A pele e a roupa não entram nos móveis (sala 3D): os sólidos (até 6: a mesa, a cadeira e os livros de quem senta)
  * são campos de distância com sinal em texturas 3D (uSolA, uSolB, uSolC: um por modelo; uSolMin e uSolTam, a grade no
  * espaço do modelo; uSolCel, a célula). Cada um leva do mundo para o espaço do modelo (uSolInv), e uSolLin é a matriz
@@ -337,6 +402,17 @@ export class DollModel {
      * antes dele, ficam)
      */
     uSemMao: { value: new THREE.Vector2(-1, -1) },
+    /** o giro da mão repartido pelo antebraço (TORCAO_GLSL) */
+    uTwOsso: { value: new THREE.Vector2(-1, -1) },
+    uTwE: { value: [new THREE.Vector3(), new THREE.Vector3()] },
+    uTwA: { value: [new THREE.Vector3(0, -1, 0), new THREE.Vector3(0, -1, 0)] },
+    uTwL: { value: [1, 1] },
+    uTwAng: { value: [0, 0] },
+    /** a respiração (RESPIRA_GLSL) */
+    uResp: { value: 0 },
+    uRespK: { value: 1 },
+    uRespOssos: { value: new THREE.Vector3(-1, -1, -1) },
+    uRespC: { value: new THREE.Vector3() },
     uMaoPlano: { value: [new THREE.Vector4(0, 0, 0, -1), new THREE.Vector4(0, 0, 0, -1)] },
     /** o pano da saia (sala 3D, src/components/sala3d/pano.ts): 3 texels por partícula, o deslocamento, a normal e onde ela está */
     uPano: { value: null as THREE.Texture | null },
@@ -474,9 +550,10 @@ export class DollModel {
       sh.vertexShader = sh.vertexShader
         .replace(
           "#include <common>",
-          `#include <common>\nattribute vec3 rest;\nvarying vec3 vRest;\nuniform vec4 uBraco;\nuniform vec2 uSemMao;\nvarying float vBraco;\nvarying vec2 vSemMao;\n#ifdef HAIR_ATTR\nattribute float hairw;\nvarying float vHair;\n#endif\n${PANO_GLSL}\n${SOLIDO_DECL}`,
+          `#include <common>\nattribute vec3 rest;\nvarying vec3 vRest;\nuniform vec4 uBraco;\nuniform vec2 uSemMao;\nvarying float vBraco;\nvarying vec2 vSemMao;\n#ifdef HAIR_ATTR\nattribute float hairw;\nvarying float vHair;\n#endif\n${PANO_GLSL}\n${SOLIDO_DECL}\n${TORCAO_DECL}\n${RESPIRA_DECL}`,
         )
-        .replace("#include <begin_vertex>", `#include <begin_vertex>\nvRest = rest;\n${BRACO_GLSL}\n#ifdef HAIR_ATTR\nvHair = hairw;\n#endif`)
+        .replace("#include <skinbase_vertex>", `#include <skinbase_vertex>\n${TORCAO_GLSL}`)
+        .replace("#include <begin_vertex>", `#include <begin_vertex>\nvRest = rest;\n${BRACO_GLSL}\n${RESPIRA_GLSL}\n#ifdef HAIR_ATTR\nvHair = hairw;\n#endif`)
         .replace("#include <skinnormal_vertex>", `#include <skinnormal_vertex>\n${PANO_NORMAL_GLSL}`)
         .replace("#include <skinning_vertex>", `#include <skinning_vertex>\n${PANO_POS_GLSL}\n${SOLIDO_GLSL}`);
       let f = sh.fragmentShader.replace(
@@ -656,6 +733,42 @@ diffuseColor.rgb = mix(diffuseColor.rgb, mix(uHairBase, uHair, uHairMix) * 0.45,
       if (p) v.set(p.normal.x, p.normal.y, p.normal.z, -p.constant);
       else v.set(0, 0, 0, -1);
     });
+  }
+
+  /**
+   * o antebraço de cada lado (sala 3D) na posição neutra: o osso, o cotovelo, a direção até o pulso e o comprimento
+   * (para repartir o giro da mão ao longo dele, `torcaoAng`)
+   */
+  torcao(lados: { osso: number; e: THREE.Vector3; a: THREE.Vector3; l: number }[]) {
+    const u = this.uni;
+    lados.slice(0, 2).forEach((x, i) => {
+      if (i === 0) u.uTwOsso.value.x = x.osso;
+      else u.uTwOsso.value.y = x.osso;
+      u.uTwE.value[i].copy(x.e);
+      u.uTwA.value[i].copy(x.a);
+      u.uTwL.value[i] = Math.max(1e-4, x.l);
+    });
+  }
+
+  /** o giro da mão em volta do antebraço agora (rad, em relação à posição neutra), na esquerda e na direita */
+  torcaoAng(l: number, r: number) {
+    this.uni.uTwAng.value[0] = l;
+    this.uni.uTwAng.value[1] = r;
+  }
+
+  /**
+   * a respiração (sala 3D): os ossos do alto das costas, do meio e de baixo (o peito, o peito e a barriga, a barriga),
+   * o eixo do tronco (na posição neutra) e a escala do modelo (1 para 1,7 m)
+   */
+  respiracao(ossos: number[], centro: THREE.Vector3, k: number) {
+    this.uni.uRespOssos.value.set(ossos[0] ?? -1, ossos[1] ?? -1, ossos[2] ?? -1);
+    this.uni.uRespC.value.copy(centro);
+    this.uni.uRespK.value = k;
+  }
+
+  /** o quanto o peito está cheio agora (0 a 1) */
+  respirar(b: number) {
+    this.uni.uResp.value = b;
   }
 
   /** liga o pano da saia (a textura dele) ou desliga (`null`: a saia segue o esqueleto) */
